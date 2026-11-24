@@ -66,7 +66,12 @@ class AdminUserListView(generics.ListAPIView):
 		role = self.request.query_params.get("role")
 		search = self.request.query_params.get("search")
 		if role:
-			qs = qs.filter(role=role)
+			if role == "admin":
+				qs = qs.filter(role__in=["admin", "super_admin", "system_admin"])
+			elif role == "customer":
+				qs = qs.filter(role__in=["customer", "user"])
+			else:
+				qs = qs.filter(role=role)
 		if search:
 			qs = qs.filter(Q(email__icontains=search) | Q(full_name__icontains=search))
 		return qs
@@ -81,18 +86,20 @@ class AdminUserDetailView(generics.RetrieveUpdateAPIView):
 
 class ImpersonateView(APIView):
 	"""
-	POST /api/users/impersonate/
+	POST /api/users/auth/impersonate/
 	Body: { "target_email": "someone@example.com" }
 
-	Only accessible by users with can_impersonate=True (system_admin).
-	Returns a fresh JWT pair for the target user so the caller can
-	sign into the frontend as that user without knowing their password.
+	Requires role=system_admin AND can_impersonate=True.
+	Cannot impersonate other system_admin / can_impersonate accounts.
 	"""
 
 	permission_classes = [permissions.IsAuthenticated]
 
 	def post(self, request, *args, **kwargs):
-		if not getattr(request.user, "can_impersonate", False):
+		actor = request.user
+		if getattr(actor, "role", None) != User.Role.SYSTEM_ADMIN or not getattr(
+			actor, "can_impersonate", False
+		):
 			return Response(
 				{"detail": "You do not have permission to impersonate users."},
 				status=status.HTTP_403_FORBIDDEN,
@@ -107,13 +114,27 @@ class ImpersonateView(APIView):
 		except User.DoesNotExist:
 			return Response({"detail": "User not found."}, status=status.HTTP_404_NOT_FOUND)
 
+		if target.pk == actor.pk:
+			return Response(
+				{"detail": "You cannot impersonate yourself."},
+				status=status.HTTP_400_BAD_REQUEST,
+			)
+
+		if target.role == User.Role.SYSTEM_ADMIN or getattr(target, "can_impersonate", False):
+			return Response(
+				{"detail": "You cannot impersonate privileged system accounts."},
+				status=status.HTTP_403_FORBIDDEN,
+			)
+
 		refresh = RefreshToken.for_user(target)
-		# Embed role into access token (mirrors CustomTokenObtainPairSerializer)
 		refresh.access_token["role"] = target.role
+		refresh.access_token["impersonator_id"] = actor.id
+		refresh["impersonator_id"] = actor.id
 
 		return Response(
 			{
 				"impersonating": UserSerializer(target).data,
+				"impersonator_id": actor.id,
 				"refresh": str(refresh),
 				"access": str(refresh.access_token),
 			},

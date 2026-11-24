@@ -3,6 +3,8 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
+from products.permissions import ADMIN_ROLES, role_rank
+
 User = get_user_model()
 
 
@@ -27,26 +29,56 @@ class AdminUserSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "email", "full_name", "profile_picture", "date_joined"]
 
-    def validate_role(self, value):
+    def validate(self, attrs):
         request = self.context.get("request")
-        if not request:
-            return value
-        # Prevent demoting yourself out of admin access.
-        if self.instance and self.instance.pk == request.user.pk:
-            if value not in {
-                User.Role.ADMIN,
-                User.Role.SUPER_ADMIN,
-                User.Role.SYSTEM_ADMIN,
-            }:
-                raise serializers.ValidationError("You cannot remove your own admin access.")
-        return value
+        instance = self.instance
+        if not request or not instance:
+            return attrs
+
+        actor = request.user
+        actor_rank = role_rank(getattr(actor, "role", None))
+        target_rank = role_rank(instance.role)
+
+        if instance.pk == actor.pk:
+            if "role" in attrs or "is_active" in attrs:
+                raise serializers.ValidationError(
+                    {"detail": "You cannot change your own role or active status."}
+                )
+            return attrs
+
+        if target_rank >= actor_rank:
+            raise serializers.ValidationError(
+                {"detail": "You cannot modify a user with equal or higher privileges."}
+            )
+
+        new_role = attrs.get("role")
+        if new_role is not None:
+            new_rank = role_rank(new_role)
+            if new_rank > actor_rank:
+                raise serializers.ValidationError(
+                    {"role": "You cannot assign a role higher than your own."}
+                )
+            # Plain admins may only manage customer/expert roles.
+            if actor.role == User.Role.ADMIN and new_role in ADMIN_ROLES:
+                raise serializers.ValidationError(
+                    {"role": "Only super_admin or system_admin can assign admin roles."}
+                )
+            if new_role == User.Role.SYSTEM_ADMIN and actor.role != User.Role.SYSTEM_ADMIN:
+                raise serializers.ValidationError(
+                    {"role": "Only system_admin can assign the system_admin role."}
+                )
+
+        if "is_active" in attrs and target_rank >= actor_rank:
+            raise serializers.ValidationError(
+                {"is_active": "You cannot change active status for this user."}
+            )
+
+        return attrs
 
     def update(self, instance, validated_data):
         role = validated_data.get("role", instance.role)
-        if role in {User.Role.ADMIN, User.Role.SUPER_ADMIN, User.Role.SYSTEM_ADMIN}:
+        if role in ADMIN_ROLES:
             instance.is_staff = True
-        elif role == User.Role.EXPERT:
-            instance.is_staff = False
         else:
             instance.is_staff = False
         return super().update(instance, validated_data)
@@ -69,10 +101,13 @@ class RegisterSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Only customer signup is allowed.")
             return value
 
-        if request.user.role == User.Role.SUPER_ADMIN:
+        actor_role = request.user.role
+        if actor_role in {User.Role.SUPER_ADMIN, User.Role.SYSTEM_ADMIN}:
+            if value == User.Role.SYSTEM_ADMIN and actor_role != User.Role.SYSTEM_ADMIN:
+                raise serializers.ValidationError("Only system_admin can create system_admin accounts.")
             return value
 
-        if request.user.role == User.Role.ADMIN and value == User.Role.CUSTOMER:
+        if actor_role == User.Role.ADMIN and value in {User.Role.CUSTOMER, User.Role.USER, User.Role.EXPERT}:
             return value
 
         raise serializers.ValidationError("You do not have permission to create this role.")
