@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from orders.models import CustomOrder, Order
-from products.permissions import IsAdminOrSuperAdmin
+from products.permissions import ADMIN_ROLES, IsAdminOrSuperAdmin
 
 from .models import Conversation, Message
 from .serializers import (
@@ -19,7 +19,7 @@ from .services import ensure_conversation_for_custom_order, ensure_conversation_
 
 
 def _user_can_access(user, conversation: Conversation) -> bool:
-	if getattr(user, "role", None) in {"admin", "super_admin"}:
+	if getattr(user, "role", None) in ADMIN_ROLES:
 		return True
 	return conversation.customer_id == user.id
 
@@ -29,7 +29,7 @@ class ConversationListCreateView(APIView):
 		qs = Conversation.objects.prefetch_related("messages").select_related(
 			"customer", "order", "custom_order"
 		)
-		if getattr(request.user, "role", None) not in {"admin", "super_admin"}:
+		if getattr(request.user, "role", None) not in ADMIN_ROLES:
 			qs = qs.filter(customer=request.user)
 		return Response(
 			ConversationSerializer(qs, many=True, context={"request": request}).data
@@ -43,18 +43,12 @@ class ConversationListCreateView(APIView):
 
 		if data.get("order_id"):
 			order = get_object_or_404(Order, pk=data["order_id"])
-			if order.user_id != user.id and getattr(user, "role", None) not in {
-				"admin",
-				"super_admin",
-			}:
+			if order.user_id != user.id and getattr(user, "role", None) not in ADMIN_ROLES:
 				raise PermissionDenied()
 			conversation = ensure_conversation_for_order(order)
 		elif data.get("custom_order_id"):
 			custom_order = get_object_or_404(CustomOrder, pk=data["custom_order_id"])
-			if custom_order.customer_id != user.id and getattr(user, "role", None) not in {
-				"admin",
-				"super_admin",
-			}:
+			if custom_order.customer_id != user.id and getattr(user, "role", None) not in ADMIN_ROLES:
 				raise PermissionDenied()
 			conversation = ensure_conversation_for_custom_order(custom_order)
 		else:
@@ -114,6 +108,20 @@ class ConversationMessagesView(APIView):
 		conversation.updated_at = timezone.now()
 		conversation.save(update_fields=["updated_at"])
 
+		payload = MessageSerializer(message).data
+		try:
+			from asgiref.sync import async_to_sync
+			from channels.layers import get_channel_layer
+
+			channel_layer = get_channel_layer()
+			if channel_layer is not None:
+				async_to_sync(channel_layer.group_send)(
+					f"chat_{conversation.id}",
+					{"type": "chat.message", "message": payload},
+				)
+		except Exception:
+			pass
+
 		try:
 			from notifications.services import dispatch_event
 
@@ -130,7 +138,7 @@ class ConversationMessagesView(APIView):
 		except Exception:
 			pass
 
-		return Response(MessageSerializer(message).data, status=status.HTTP_201_CREATED)
+		return Response(payload, status=status.HTTP_201_CREATED)
 
 
 class ConversationMarkReadView(APIView):

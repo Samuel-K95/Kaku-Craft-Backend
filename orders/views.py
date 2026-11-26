@@ -236,10 +236,7 @@ class OrderPaymentProofUploadView(APIView):
 
 	def post(self, request, order_id):
 		order = get_object_or_404(Order, pk=order_id)
-		if order.user_id != request.user.id and getattr(request.user, "role", None) not in {
-			"admin",
-			"super_admin",
-		}:
+		if order.user_id != request.user.id and getattr(request.user, "role", None) not in ADMIN_ROLES:
 			raise PermissionDenied("You can only upload proof for your own orders.")
 
 		if order.status not in {
@@ -333,7 +330,7 @@ class CustomOrderListCreateView(generics.ListCreateAPIView):
 	def get_queryset(self):
 		user = self.request.user
 		qs = CustomOrder.objects.prefetch_related("payment_proofs")
-		if getattr(user, "role", None) in {"admin", "super_admin"}:
+		if getattr(user, "role", None) in ADMIN_ROLES:
 			status_filter = self.request.query_params.get("status")
 			if status_filter:
 				qs = qs.filter(status=status_filter)
@@ -357,7 +354,7 @@ class CustomOrderDetailView(generics.RetrieveAPIView):
 	def get_queryset(self):
 		user = self.request.user
 		qs = CustomOrder.objects.prefetch_related("payment_proofs")
-		if getattr(user, "role", None) in {"admin", "super_admin"}:
+		if getattr(user, "role", None) in ADMIN_ROLES:
 			return qs
 		return qs.filter(customer=user)
 

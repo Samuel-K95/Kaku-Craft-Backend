@@ -4,7 +4,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from products.permissions import IsAdminOrSuperAdmin
+from products.permissions import ADMIN_ROLES, IsAdminOrSuperAdmin
 
 from .analytics import build_analytics
 from .models import FAQEntry, SiteContent
@@ -28,7 +28,7 @@ class SiteContentListCreateView(generics.ListCreateAPIView):
 			qs = qs.filter(section=section)
 		if self.request.method == "GET" and getattr(
 			self.request.user, "role", None
-		) not in {"admin", "super_admin"}:
+		) not in ADMIN_ROLES:
 			qs = qs.filter(is_published=True)
 		return qs
 
@@ -47,7 +47,7 @@ class SiteContentDetailView(generics.RetrieveUpdateDestroyAPIView):
 		qs = SiteContent.objects.all()
 		if self.request.method == "GET" and getattr(
 			self.request.user, "role", None
-		) not in {"admin", "super_admin"}:
+		) not in ADMIN_ROLES:
 			qs = qs.filter(is_published=True)
 		return qs
 
@@ -64,7 +64,7 @@ class FAQListCreateView(generics.ListCreateAPIView):
 		qs = FAQEntry.objects.all()
 		if self.request.method == "GET" and getattr(
 			self.request.user, "role", None
-		) not in {"admin", "super_admin"}:
+		) not in ADMIN_ROLES:
 			qs = qs.filter(is_active=True)
 		return qs
 
