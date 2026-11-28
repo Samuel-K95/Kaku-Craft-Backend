@@ -87,3 +87,10 @@ class ReviewCreateSerializer(serializers.ModelSerializer):
 class ReviewModerationSerializer(serializers.Serializer):
 	is_approved = serializers.BooleanField(required=False)
 	is_flagged = serializers.BooleanField(required=False)
+
+	def validate(self, attrs):
+		if "is_approved" not in attrs and "is_flagged" not in attrs:
+			raise serializers.ValidationError(
+				"Provide at least one of is_approved or is_flagged."
+			)
+		return attrs

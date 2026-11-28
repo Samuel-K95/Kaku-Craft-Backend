@@ -73,7 +73,7 @@ class ReviewListCreateView(generics.ListCreateAPIView):
 
 		if getattr(user, "is_authenticated", False) and getattr(user, "role", None) in ADMIN_ROLES:
 			return qs
-		return qs.filter(is_approved=True)
+		return qs.filter(is_approved=True, is_flagged=False)
 
 	def create(self, request, *args, **kwargs):
 		serializer = ReviewCreateSerializer(data=request.data, context={"request": request})

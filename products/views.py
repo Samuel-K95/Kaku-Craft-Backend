@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 from common.validators import validate_image_upload
 
 from .models import Category, Product, ProductImage
-from .permissions import IsAdminOrSuperAdmin
+from .permissions import ADMIN_ROLES, IsAdminOrSuperAdmin
 from .serializers import (
 	CategorySerializer,
 	ProductImageSerializer,
@@ -34,7 +34,12 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
 	def get_queryset(self):
 		queryset = Category.objects.all()
-		if self.action in ["list", "retrieve"]:
+		user = self.request.user
+		is_admin = (
+			getattr(user, "is_authenticated", False)
+			and getattr(user, "role", None) in ADMIN_ROLES
+		)
+		if self.action in ["list", "retrieve"] and not is_admin:
 			queryset = queryset.filter(is_active=True)
 		return queryset
 
@@ -60,7 +65,12 @@ class ProductViewSet(viewsets.ModelViewSet):
 			"images", "size_variants"
 		)
 
-		if self.action in ["list", "retrieve"]:
+		user = self.request.user
+		is_admin = (
+			getattr(user, "is_authenticated", False)
+			and getattr(user, "role", None) in ADMIN_ROLES
+		)
+		if self.action in ["list", "retrieve"] and not is_admin:
 			# Include out_of_stock so pre-order items remain shoppable.
 			queryset = queryset.filter(
 				is_active=True,
