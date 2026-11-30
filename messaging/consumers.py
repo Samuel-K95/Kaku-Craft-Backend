@@ -4,7 +4,11 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth.models import AnonymousUser
 
+from products.permissions import ADMIN_ROLES
+
 from .models import Conversation, Message
+
+MAX_WS_BODY_LENGTH = 4000
 
 
 class ChatConsumer(AsyncWebsocketConsumer):
@@ -23,7 +27,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
 			return
 
 		await self.channel_layer.group_add(self.group_name, self.channel_name)
-		await self.accept()
+		# Echo JWT subprotocol when the client authenticated via Sec-WebSocket-Protocol.
+		subprotocols = self.scope.get("subprotocols") or []
+		if "kaku-jwt" in subprotocols:
+			await self.accept(subprotocol="kaku-jwt")
+		else:
+			await self.accept()
 
 	async def disconnect(self, close_code):
 		await self.channel_layer.group_discard(self.group_name, self.channel_name)
@@ -39,12 +48,26 @@ class ChatConsumer(AsyncWebsocketConsumer):
 			await self.send(text_data=json.dumps({"error": "Invalid JSON"}))
 			return
 
+		# Broadcast-only / typing events: ignore create payloads from clients.
+		# Message persistence goes through REST to avoid duplicate rows.
+		if payload.get("type") in {"typing", "ping", "ack"}:
+			return
+
 		body = (payload.get("body") or "").strip()
 		if not body:
 			await self.send(text_data=json.dumps({"error": "body is required"}))
 			return
 
+		if len(body) > MAX_WS_BODY_LENGTH:
+			await self.send(text_data=json.dumps({"error": "body is too long"}))
+			return
+
 		message = await self._create_message(user.id, int(self.conversation_id), body)
+		if message is None:
+			await self.send(
+				text_data=json.dumps({"error": "Conversation is closed or inaccessible."})
+			)
+			return
 		event = {
 			"type": "chat.message",
 			"message": message,
@@ -64,7 +87,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 			conversation = Conversation.objects.get(pk=conversation_id)
 		except (User.DoesNotExist, Conversation.DoesNotExist):
 			return False
-		if getattr(user, "role", None) in {"admin", "super_admin"}:
+		if getattr(user, "role", None) in ADMIN_ROLES:
 			return True
 		return conversation.customer_id == user_id
 
@@ -74,8 +97,17 @@ class ChatConsumer(AsyncWebsocketConsumer):
 		from django.utils import timezone
 
 		User = get_user_model()
-		user = User.objects.get(pk=user_id)
-		conversation = Conversation.objects.get(pk=conversation_id)
+		try:
+			user = User.objects.get(pk=user_id)
+			conversation = Conversation.objects.get(pk=conversation_id)
+		except (User.DoesNotExist, Conversation.DoesNotExist):
+			return None
+
+		if getattr(user, "role", None) not in ADMIN_ROLES and conversation.customer_id != user_id:
+			return None
+		if getattr(conversation, "is_closed", False):
+			return None
+
 		message = Message.objects.create(conversation=conversation, sender=user, body=body)
 		conversation.updated_at = timezone.now()
 		conversation.save(update_fields=["updated_at"])
