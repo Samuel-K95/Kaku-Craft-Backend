@@ -329,7 +329,7 @@ class CustomOrderListCreateView(generics.ListCreateAPIView):
 
 	def get_queryset(self):
 		user = self.request.user
-		qs = CustomOrder.objects.prefetch_related("payment_proofs")
+		qs = CustomOrder.objects.select_related("customer").prefetch_related("payment_proofs")
 		if getattr(user, "role", None) in ADMIN_ROLES:
 			status_filter = self.request.query_params.get("status")
 			if status_filter:
@@ -353,7 +353,7 @@ class CustomOrderDetailView(generics.RetrieveAPIView):
 
 	def get_queryset(self):
 		user = self.request.user
-		qs = CustomOrder.objects.prefetch_related("payment_proofs")
+		qs = CustomOrder.objects.select_related("customer").prefetch_related("payment_proofs")
 		if getattr(user, "role", None) in ADMIN_ROLES:
 			return qs
 		return qs.filter(customer=user)

@@ -217,11 +217,17 @@ class CustomOrderSerializer(serializers.ModelSerializer):
 		max_digits=12, decimal_places=2, read_only=True, allow_null=True
 	)
 	has_minimum_deposit = serializers.BooleanField(read_only=True)
+	customer_id = serializers.IntegerField(read_only=True)
+	customer_email = serializers.EmailField(source="customer.email", read_only=True)
+	customer_name = serializers.CharField(source="customer.full_name", read_only=True)
 
 	class Meta:
 		model = CustomOrder
 		fields = [
 			"id",
+			"customer_id",
+			"customer_email",
+			"customer_name",
 			"reference_image",
 			"description",
 			"quoted_price",
@@ -238,6 +244,9 @@ class CustomOrderSerializer(serializers.ModelSerializer):
 		]
 		read_only_fields = [
 			"id",
+			"customer_id",
+			"customer_email",
+			"customer_name",
 			"quoted_price",
 			"amount_paid",
 			"status",
