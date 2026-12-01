@@ -229,12 +229,11 @@ if CLOUDINARY_CLOUD_NAME and CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET:
 		"API_KEY": CLOUDINARY_API_KEY,
 		"API_SECRET": CLOUDINARY_API_SECRET,
 	}
-	DEFAULT_FILE_STORAGE = "cloudinary_storage.storage.MediaCloudinaryStorage"
+	# Django 4.2+: use STORAGES only (DEFAULT_FILE_STORAGE is mutually exclusive).
 	STORAGES["default"] = {
 		"BACKEND": "cloudinary_storage.storage.MediaCloudinaryStorage",
 	}
 elif CLOUDINARY_URL:
-	DEFAULT_FILE_STORAGE = "cloudinary_storage.storage.MediaCloudinaryStorage"
 	STORAGES["default"] = {
 		"BACKEND": "cloudinary_storage.storage.MediaCloudinaryStorage",
 	}
