@@ -123,18 +123,31 @@ class ConversationMessagesView(APIView):
 			pass
 
 		try:
+			from django.contrib.auth import get_user_model
+
 			from notifications.services import dispatch_event
 
-			recipient = conversation.customer
+			User = get_user_model()
 			if request.user.id == conversation.customer_id:
-				# Notify admins via broadcast event; customer already knows.
-				recipient = None
-			dispatch_event(
-				"new_message",
-				user=recipient or conversation.customer,
-				conversation=conversation,
-				message=message,
-			)
+				# Customer sent — notify admins who can open inbox (not experts).
+				staff = User.objects.filter(
+					role__in=[User.Role.ADMIN, User.Role.SUPER_ADMIN],
+					is_active=True,
+				)
+				for admin_user in staff:
+					dispatch_event(
+						"new_message",
+						user=admin_user,
+						conversation=conversation,
+						message=message,
+					)
+			else:
+				dispatch_event(
+					"new_message",
+					user=conversation.customer,
+					conversation=conversation,
+					message=message,
+				)
 		except Exception:
 			pass
 
