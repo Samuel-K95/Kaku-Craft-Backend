@@ -164,6 +164,7 @@ REST_FRAMEWORK = {
 	"DEFAULT_THROTTLE_RATES": {
 		"anon": os.getenv("DRF_THROTTLE_ANON", "100/hour"),
 		"user": os.getenv("DRF_THROTTLE_USER", "1000/hour"),
+		"faq_ask": os.getenv("DRF_THROTTLE_FAQ_ASK", "20/hour"),
 	},
 }
 

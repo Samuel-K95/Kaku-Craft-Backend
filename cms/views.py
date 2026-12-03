@@ -2,6 +2,7 @@ from rest_framework import generics, status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
 from products.permissions import ADMIN_ROLES, IsAdminOrSuperAdmin
@@ -10,6 +11,14 @@ from .analytics import build_analytics
 from .models import FAQEntry, SiteContent
 from .rag import answer_question
 from .serializers import FAQEntrySerializer, RAGQuerySerializer, SiteContentSerializer
+
+
+class FAQAskAnonThrottle(AnonRateThrottle):
+	scope = "faq_ask"
+
+
+class FAQAskUserThrottle(UserRateThrottle):
+	scope = "faq_ask"
 
 
 class SiteContentListCreateView(generics.ListCreateAPIView):
@@ -84,6 +93,7 @@ class AnalyticsView(APIView):
 
 class RAGAskView(APIView):
 	permission_classes = [AllowAny]
+	throttle_classes = [FAQAskAnonThrottle, FAQAskUserThrottle]
 
 	def post(self, request):
 		serializer = RAGQuerySerializer(data=request.data)

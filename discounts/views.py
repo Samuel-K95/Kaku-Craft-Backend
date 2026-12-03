@@ -26,15 +26,21 @@ class DiscountValidateView(APIView):
         serializer.is_valid(raise_exception=True)
         discount = get_active_discount(serializer.validated_data["code"])
         product_ids = serializer.validated_data.get("product_ids") or []
+        quantities = serializer.validated_data.get("quantities") or []
         products = {
             p.id: p
             for p in Product.objects.filter(id__in=product_ids, is_active=True)
         }
-        lines = [
-            (pid, products[pid].price, 1)
-            for pid in product_ids
-            if pid in products
-        ]
+        missing = [pid for pid in product_ids if pid not in products]
+        if missing:
+            return Response(
+                {"detail": f"Unknown or inactive product ids: {missing}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        lines = []
+        for idx, pid in enumerate(product_ids):
+            qty = quantities[idx] if idx < len(quantities) else 1
+            lines.append((pid, products[pid].price, qty))
         if not lines and product_ids:
             return Response(
                 {"detail": "No matching products for preview."},
