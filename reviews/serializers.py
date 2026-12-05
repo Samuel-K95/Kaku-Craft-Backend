@@ -20,8 +20,12 @@ class WishlistAddSerializer(serializers.Serializer):
 	product_id = serializers.IntegerField()
 
 	def validate_product_id(self, value):
+		shoppable = (
+			Product.ProductStatus.ACTIVE,
+			Product.ProductStatus.OUT_OF_STOCK,
+		)
 		if not Product.objects.filter(
-			pk=value, is_active=True, status=Product.ProductStatus.ACTIVE
+			pk=value, is_active=True, status__in=shoppable
 		).exists():
 			raise serializers.ValidationError("Product not found or unavailable.")
 		return value

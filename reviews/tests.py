@@ -46,6 +46,7 @@ def catalog(db, customer):
 		name="Crochet Bear",
 		description="Soft bear",
 		price=Decimal("25.00"),
+		stock_quantity=10,
 		is_active=True,
 		status=Product.ProductStatus.ACTIVE,
 	)
