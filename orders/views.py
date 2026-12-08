@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
+from django.db import models
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -8,8 +10,6 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
-from django.contrib.auth import get_user_model
 
 from products.permissions import ADMIN_ROLES, IsAdminOrSuperAdmin, IsExpertOrAdmin
 
@@ -42,11 +42,14 @@ from .serializers import (
 
 User = get_user_model()
 from .services import (
+	_assert_quantity_against_stock,
+	_get_shoppable_product,
 	apply_payment_proof_decision,
 	assert_order_transition,
 	complete_order_if_paid,
 	get_or_create_cart,
 	mark_order_delivered,
+	transition_order_to_in_progress,
 )
 
 
@@ -64,7 +67,7 @@ class CartDetailView(APIView):
 	@extend_schema(responses=CartSerializer)
 	def get(self, request):
 		cart = get_or_create_cart(request.user)
-		return Response(CartSerializer(cart).data)
+		return Response(CartSerializer(cart, context={"request": request}).data)
 
 
 class CartAddItemView(APIView):
@@ -74,10 +77,11 @@ class CartAddItemView(APIView):
 		serializer.is_valid(raise_exception=True)
 		item = serializer.save()
 		cart = get_or_create_cart(request.user)
+		ctx = {"request": request}
 		return Response(
 			{
-				"item": CartItemSerializer(item).data,
-				"cart": CartSerializer(cart).data,
+				"item": CartItemSerializer(item, context=ctx).data,
+				"cart": CartSerializer(cart, context=ctx).data,
 			},
 			status=status.HTTP_201_CREATED,
 		)
@@ -86,16 +90,22 @@ class CartAddItemView(APIView):
 class CartItemDetailView(APIView):
 	@extend_schema(request=UpdateCartItemSerializer, responses=CartSerializer)
 	def patch(self, request, item_id):
+		from .services import _assert_quantity_against_stock
+
 		cart = get_or_create_cart(request.user)
-		item = get_object_or_404(CartItem, pk=item_id, cart=cart)
+		item = get_object_or_404(CartItem.objects.select_related("product"), pk=item_id, cart=cart)
 		serializer = UpdateCartItemSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
-		item.quantity = serializer.validated_data["quantity"]
+		quantity = serializer.validated_data["quantity"]
+		_get_shoppable_product(item.product_id)
+		_assert_quantity_against_stock(item.product, quantity)
+		item.quantity = quantity
 		item.save(update_fields=["quantity", "updated_at"])
+		ctx = {"request": request}
 		return Response(
 			{
-				"item": CartItemSerializer(item).data,
-				"cart": CartSerializer(cart).data,
+				"item": CartItemSerializer(item, context=ctx).data,
+				"cart": CartSerializer(cart, context=ctx).data,
 			}
 		)
 
@@ -104,7 +114,7 @@ class CartItemDetailView(APIView):
 		cart = get_or_create_cart(request.user)
 		item = get_object_or_404(CartItem, pk=item_id, cart=cart)
 		item.delete()
-		return Response(CartSerializer(cart).data)
+		return Response(CartSerializer(cart, context={"request": request}).data)
 
 
 class OrderListCreateView(generics.ListCreateAPIView):
@@ -157,20 +167,65 @@ class ExpertJobListView(generics.ListAPIView):
 			expert_id = self.request.query_params.get("expert_id")
 			if expert_id:
 				qs = qs.filter(assigned_expert_id=expert_id)
-			return qs.exclude(assigned_expert__isnull=True)
-		return qs.filter(assigned_expert=user)
+			qs = qs.exclude(assigned_expert__isnull=True)
+		else:
+			qs = qs.filter(assigned_expert=user)
+		return qs.order_by(
+			models.F("queue_position").asc(nulls_last=True),
+			"queue_entered_at",
+			"created_at",
+		)
+
+
+class ExpertWorkloadListView(APIView):
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	def get(self, request):
+		from .queue import experts_workload
+
+		return Response(experts_workload())
 
 
 class AssignExpertView(APIView):
 	permission_classes = [IsAdminOrSuperAdmin]
 
 	def post(self, request, order_id):
+		from .queue import maybe_enter_queue, recompute_expert_queue
+
 		order = get_object_or_404(Order, pk=order_id)
+		if order.status in {
+			Order.Status.DELIVERED,
+			Order.Status.COMPLETED,
+			Order.Status.CANCELLED,
+		} or order.expert_completed_at is not None:
+			raise ValidationError(
+				{"status": "Cannot assign an expert to a finished or cancelled order."}
+			)
 		serializer = AssignExpertSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
 		expert = get_object_or_404(User, pk=serializer.validated_data["expert_id"], role="expert")
+		old_expert_id = order.assigned_expert_id
 		order.assigned_expert = expert
-		order.save(update_fields=["assigned_expert", "updated_at"])
+		order.assigned_at = timezone.now()
+		# Re-join queue under new expert.
+		order.queue_entered_at = None
+		order.queue_position = None
+		order.estimated_ready_at = None
+		order.save(
+			update_fields=[
+				"assigned_expert",
+				"assigned_at",
+				"queue_entered_at",
+				"queue_position",
+				"estimated_ready_at",
+				"updated_at",
+			]
+		)
+		maybe_enter_queue(order)
+		if old_expert_id and old_expert_id != expert.id:
+			recompute_expert_queue(old_expert_id)
+		recompute_expert_queue(expert.id)
+		order.refresh_from_db()
 		return Response(OrderSerializer(order).data)
 
 
@@ -178,31 +233,48 @@ class ExpertStartView(APIView):
 	permission_classes = [IsExpertOrAdmin]
 
 	def post(self, request, order_id):
+		from .queue import maybe_enter_queue, recompute_expert_queue
+
 		order = get_object_or_404(Order, pk=order_id)
 		user = request.user
+		if order.assigned_expert_id is None:
+			raise ValidationError({"assigned_expert": "Assign an expert before starting production."})
 		if getattr(user, "role", None) == "expert" and order.assigned_expert_id != user.id:
 			raise PermissionDenied("This job is not assigned to you.")
+		if not order.has_minimum_deposit:
+			raise ValidationError(
+				{"amount_paid": "At least 50% deposit must be paid before production."}
+			)
+		if order.status not in {
+			Order.Status.PAYMENT_VERIFIED,
+			Order.Status.IN_PROGRESS,
+		}:
+			raise ValidationError(
+				{"status": "Production can only start once payment is verified."}
+			)
 		serializer = ExpertStartSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
 		days = serializer.validated_data["days"]
 		order.estimated_completion_days = days
+		order.production_days_override = days
 		order.expert_started_at = timezone.now()
 		order.expert_completed_at = None
-		update_fields = [
-			"estimated_completion_days",
-			"expert_started_at",
-			"expert_completed_at",
-			"updated_at",
-		]
-		if order.status in {
-			Order.Status.PAYMENT_VERIFIED,
-			Order.Status.IN_PROGRESS,
-		} or order.has_minimum_deposit:
-			if order.status == Order.Status.PAYMENT_VERIFIED:
-				assert_order_transition(order, Order.Status.IN_PROGRESS)
-				order.status = Order.Status.IN_PROGRESS
-				update_fields.append("status")
-		order.save(update_fields=list(dict.fromkeys(update_fields)))
+		order.save(
+			update_fields=[
+				"estimated_completion_days",
+				"production_days_override",
+				"expert_started_at",
+				"expert_completed_at",
+				"updated_at",
+			]
+		)
+		if order.status == Order.Status.PAYMENT_VERIFIED:
+			transition_order_to_in_progress(order)
+			order.refresh_from_db()
+		maybe_enter_queue(order)
+		if order.assigned_expert_id:
+			recompute_expert_queue(order.assigned_expert_id)
+		order.refresh_from_db()
 		return Response(OrderSerializer(order).data)
 
 
@@ -210,12 +282,15 @@ class ExpertCompleteView(APIView):
 	permission_classes = [IsExpertOrAdmin]
 
 	def post(self, request, order_id):
+		from .queue import leave_expert_queue, recompute_expert_queue
+
 		order = get_object_or_404(Order, pk=order_id)
 		user = request.user
 		if getattr(user, "role", None) == "expert" and order.assigned_expert_id != user.id:
 			raise PermissionDenied("This job is not assigned to you.")
 		if not order.expert_started_at:
 			raise ValidationError({"detail": "Start the job before completing it."})
+		expert_id = order.assigned_expert_id
 		order.expert_completed_at = timezone.now()
 		update_fields = ["expert_completed_at", "updated_at"]
 		if order.status == Order.Status.IN_PROGRESS:
@@ -227,6 +302,9 @@ class ExpertCompleteView(APIView):
 				complete_order_if_paid(order)
 		else:
 			order.save(update_fields=update_fields)
+		leave_expert_queue(order)
+		if expert_id:
+			recompute_expert_queue(expert_id)
 		order.refresh_from_db()
 		return Response(OrderSerializer(order).data)
 
@@ -250,13 +328,12 @@ class OrderPaymentProofUploadView(APIView):
 				{"status": "Payment proof cannot be uploaded in the current order status."}
 			)
 
-		serializer = PaymentProofCreateSerializer(data=request.data)
-		serializer.is_valid(raise_exception=True)
-		proof = PaymentProof.objects.create(
-			order=order,
-			uploaded_by=request.user,
-			**serializer.validated_data,
+		serializer = PaymentProofCreateSerializer(
+			data=request.data,
+			context={"request": request, "order": order},
 		)
+		serializer.is_valid(raise_exception=True)
+		proof = serializer.save(order=order, uploaded_by=request.user)
 
 		if order.status == Order.Status.PENDING_PAYMENT:
 			assert_order_transition(order, Order.Status.PAYMENT_SUBMITTED)
@@ -293,28 +370,52 @@ class AdminOrderStatusUpdateView(APIView):
 	permission_classes = [IsAdminOrSuperAdmin]
 
 	def post(self, request, order_id):
+		from .queue import leave_expert_queue, maybe_enter_queue, recompute_expert_queue
+
 		order = get_object_or_404(Order, pk=order_id)
 		serializer = AdminOrderStatusSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
 		new_status = serializer.validated_data["status"]
+		expert_id = order.assigned_expert_id
 
 		if new_status == Order.Status.DELIVERED:
 			order = mark_order_delivered(order)
+			leave_expert_queue(order)
+			if expert_id:
+				recompute_expert_queue(expert_id)
 		elif new_status == Order.Status.COMPLETED:
 			order = complete_order_if_paid(order)
+			leave_expert_queue(order)
+			if expert_id:
+				recompute_expert_queue(expert_id)
 		elif new_status == Order.Status.IN_PROGRESS:
-			if not order.has_minimum_deposit:
+			order = transition_order_to_in_progress(order)
+		elif new_status == Order.Status.PAYMENT_VERIFIED:
+			if order.amount_paid <= 0 and not order.payment_proofs.filter(
+				status=PaymentProof.VerificationStatus.APPROVED
+			).exists():
 				raise ValidationError(
-					{"amount_paid": "At least 50% deposit must be paid before production."}
+					{"amount_paid": "Cannot verify payment with no approved proof or amount paid."}
 				)
 			assert_order_transition(order, new_status)
 			order.status = new_status
 			order.save(update_fields=["status", "updated_at"])
+			maybe_enter_queue(order)
+			if order.assigned_expert_id:
+				recompute_expert_queue(order.assigned_expert_id)
+		elif new_status == Order.Status.CANCELLED:
+			assert_order_transition(order, new_status)
+			order.status = new_status
+			order.save(update_fields=["status", "updated_at"])
+			leave_expert_queue(order)
+			if expert_id:
+				recompute_expert_queue(expert_id)
 		else:
 			assert_order_transition(order, new_status)
 			order.status = new_status
 			order.save(update_fields=["status", "updated_at"])
 
+		order.refresh_from_db()
 		_notify_safe("order_status_updated", user=order.user, order=order)
 		return Response(OrderSerializer(order).data)
 
@@ -429,21 +530,34 @@ class CustomOrderPaymentUploadView(APIView):
 
 	def post(self, request, pk):
 		custom_order = get_object_or_404(CustomOrder, pk=pk, customer=request.user)
-		if custom_order.status not in {
+		allowed = {
+			CustomOrder.Status.AWAITING_PAYMENT,
+			CustomOrder.Status.PAYMENT_SUBMITTED,
+			CustomOrder.Status.IN_PROGRESS,
+		}
+		if custom_order.status not in allowed:
+			raise ValidationError({"status": "Payment cannot be uploaded in the current status."})
+		if custom_order.status == CustomOrder.Status.IN_PROGRESS:
+			remaining = custom_order.remaining_amount
+			if remaining is None or remaining <= 0:
+				raise ValidationError({"amount": "This custom order is already fully paid."})
+
+		serializer = CustomOrderPaymentProofCreateSerializer(
+			data=request.data,
+			context={"custom_order": custom_order, "request": request},
+		)
+		serializer.is_valid(raise_exception=True)
+		proof = serializer.save(
+			custom_order=custom_order,
+			uploaded_by=request.user,
+		)
+		# Deposit uploads move awaiting → submitted; remaining uploads keep in_progress.
+		if custom_order.status in {
 			CustomOrder.Status.AWAITING_PAYMENT,
 			CustomOrder.Status.PAYMENT_SUBMITTED,
 		}:
-			raise ValidationError({"status": "Payment cannot be uploaded in the current status."})
-
-		serializer = CustomOrderPaymentProofCreateSerializer(data=request.data)
-		serializer.is_valid(raise_exception=True)
-		proof = CustomOrderPaymentProof.objects.create(
-			custom_order=custom_order,
-			uploaded_by=request.user,
-			**serializer.validated_data,
-		)
-		custom_order.status = CustomOrder.Status.PAYMENT_SUBMITTED
-		custom_order.save(update_fields=["status", "updated_at"])
+			custom_order.status = CustomOrder.Status.PAYMENT_SUBMITTED
+			custom_order.save(update_fields=["status", "updated_at"])
 		_notify_safe(
 			"custom_payment_proof_uploaded",
 			user=request.user,
@@ -472,25 +586,40 @@ class CustomOrderPaymentReviewView(APIView):
 		proof.admin_note = serializer.validated_data.get("admin_note", "")
 		custom_order = proof.custom_order
 
-		if serializer.validated_data["approve"]:
-			proof.status = CustomOrderPaymentProof.VerificationStatus.APPROVED
-			custom_order.amount_paid = (custom_order.amount_paid + proof.amount).quantize(
-				Decimal("0.01")
-			)
-			if custom_order.has_minimum_deposit:
-				custom_order.status = CustomOrder.Status.IN_PROGRESS
-			proof.save()
-			custom_order.save()
-			_notify_safe(
-				"custom_payment_verified",
-				user=custom_order.customer,
-				custom_order=custom_order,
-			)
-		else:
-			proof.status = CustomOrderPaymentProof.VerificationStatus.REJECTED
-			proof.save()
-			custom_order.status = CustomOrder.Status.AWAITING_PAYMENT
-			custom_order.save(update_fields=["status", "updated_at"])
+		from django.db import transaction
+
+		with transaction.atomic():
+			custom_order = CustomOrder.objects.select_for_update().get(pk=custom_order.pk)
+			if serializer.validated_data["approve"]:
+				proof.status = CustomOrderPaymentProof.VerificationStatus.APPROVED
+				room = custom_order.remaining_amount or Decimal("0.00")
+				applied = proof.amount if proof.amount <= room else room
+				custom_order.amount_paid = (custom_order.amount_paid + applied).quantize(
+					Decimal("0.01")
+				)
+				# Deposit verification starts production; remaining payments stay in_progress.
+				if (
+					custom_order.status != CustomOrder.Status.IN_PROGRESS
+					and custom_order.has_minimum_deposit
+				):
+					custom_order.status = CustomOrder.Status.IN_PROGRESS
+				proof.save()
+				custom_order.save()
+				_notify_safe(
+					"custom_payment_verified",
+					user=custom_order.customer,
+					custom_order=custom_order,
+				)
+			else:
+				proof.status = CustomOrderPaymentProof.VerificationStatus.REJECTED
+				proof.save()
+				other_pending = custom_order.payment_proofs.filter(
+					status=CustomOrderPaymentProof.VerificationStatus.PENDING
+				).exclude(pk=proof.pk).exists()
+				# Rejected deposit → awaiting again; rejected remaining stays in_progress.
+				if custom_order.status != CustomOrder.Status.IN_PROGRESS and not other_pending:
+					custom_order.status = CustomOrder.Status.AWAITING_PAYMENT
+					custom_order.save(update_fields=["status", "updated_at"])
 
 		return Response(CustomOrderSerializer(custom_order).data)
 
@@ -509,6 +638,12 @@ class CustomOrderStatusUpdateView(APIView):
 			raise ValidationError({"status": f"Allowed statuses: {sorted(allowed)}"})
 		if new_status == CustomOrder.Status.IN_PROGRESS and not custom_order.has_minimum_deposit:
 			raise ValidationError({"amount_paid": "Minimum 50% deposit required."})
+		if new_status == CustomOrder.Status.COMPLETED:
+			remaining = custom_order.remaining_amount
+			if remaining is None or remaining > 0:
+				raise ValidationError(
+					{"amount_paid": "Custom order must be fully paid before completion."}
+				)
 		custom_order.status = new_status
 		custom_order.save(update_fields=["status", "updated_at"])
 		_notify_safe("custom_order_status_updated", user=custom_order.customer, custom_order=custom_order)

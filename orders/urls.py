@@ -9,6 +9,11 @@ urlpatterns = [
 	path("cart/items/", views.CartAddItemView.as_view(), name="cart-add"),
 	path("cart/items/<int:item_id>/", views.CartItemDetailView.as_view(), name="cart-item"),
 	path("expert/jobs/", views.ExpertJobListView.as_view(), name="expert-jobs"),
+	path(
+		"experts/workload/",
+		views.ExpertWorkloadListView.as_view(),
+		name="experts-workload",
+	),
 	path("", views.OrderListCreateView.as_view(), name="order-list"),
 	path("<int:pk>/", views.OrderDetailView.as_view(), name="order-detail"),
 	path(

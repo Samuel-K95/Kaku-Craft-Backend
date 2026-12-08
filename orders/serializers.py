@@ -17,6 +17,9 @@ from .services import add_to_cart, create_order_from_cart
 class CartItemSerializer(serializers.ModelSerializer):
 	product_name = serializers.CharField(source="product.name", read_only=True)
 	product_slug = serializers.CharField(source="product.slug", read_only=True)
+	product_image = serializers.SerializerMethodField()
+	stock_quantity = serializers.IntegerField(source="product.stock_quantity", read_only=True)
+	production_days = serializers.IntegerField(source="product.production_days", read_only=True)
 	unit_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
 	subtotal = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
 
@@ -27,6 +30,9 @@ class CartItemSerializer(serializers.ModelSerializer):
 			"product",
 			"product_name",
 			"product_slug",
+			"product_image",
+			"stock_quantity",
+			"production_days",
 			"quantity",
 			"unit_price",
 			"subtotal",
@@ -34,6 +40,19 @@ class CartItemSerializer(serializers.ModelSerializer):
 			"updated_at",
 		]
 		read_only_fields = ["id", "created_at", "updated_at"]
+
+	def get_product_image(self, obj):
+		images = getattr(obj.product, "images", None)
+		if images is None:
+			return ""
+		primary = images.filter(is_primary=True).first() or images.first()
+		if not primary or not primary.image:
+			return ""
+		request = self.context.get("request")
+		url = primary.image.url
+		if request is not None:
+			return request.build_absolute_uri(url)
+		return url
 
 
 class CartSerializer(serializers.ModelSerializer):
@@ -88,6 +107,7 @@ class PaymentProofSerializer(serializers.ModelSerializer):
 			"amount",
 			"kind",
 			"status",
+			"customer_note",
 			"admin_note",
 			"reviewed_at",
 			"created_at",
@@ -103,14 +123,54 @@ class PaymentProofSerializer(serializers.ModelSerializer):
 
 
 class PaymentProofCreateSerializer(serializers.ModelSerializer):
+	note = serializers.CharField(required=False, allow_blank=True, write_only=True, default="")
+
 	class Meta:
 		model = PaymentProof
-		fields = ["image", "amount", "kind"]
+		fields = ["image", "amount", "kind", "customer_note", "note"]
+		extra_kwargs = {"customer_note": {"required": False, "allow_blank": True}}
 
 	def validate_amount(self, value):
 		if value <= 0:
 			raise serializers.ValidationError("Amount must be greater than zero.")
 		return value
+
+	def validate(self, attrs):
+		note = attrs.pop("note", "") or ""
+		if note and not attrs.get("customer_note"):
+			attrs["customer_note"] = note
+		order = self.context.get("order")
+		kind = attrs.get("kind") or PaymentProof.PaymentKind.DEPOSIT
+		amount = attrs.get("amount")
+		if order is not None and amount is not None:
+			from .services import pending_proof_reserved
+
+			remaining = (order.remaining_amount - pending_proof_reserved(order)).quantize(
+				Decimal("0.01")
+			)
+			if remaining < 0:
+				remaining = Decimal("0.00")
+			if amount > remaining:
+				raise serializers.ValidationError(
+					{"amount": f"Amount cannot exceed remaining balance ({remaining})."}
+				)
+			if not order.has_minimum_deposit:
+				deposit = order.deposit_required
+				# First payment (any kind) must meet the 50% deposit floor.
+				if amount < deposit:
+					raise serializers.ValidationError(
+						{
+							"amount": (
+								f"Payment proof must be at least {deposit} "
+								f"(50% of order total)."
+							)
+						}
+					)
+		return attrs
+
+	def create(self, validated_data):
+		validated_data.pop("note", None)
+		return super().create(validated_data)
 
 
 class PaymentProofReviewSerializer(serializers.Serializer):
@@ -126,6 +186,8 @@ class OrderSerializer(serializers.ModelSerializer):
 	has_minimum_deposit = serializers.BooleanField(read_only=True)
 	is_fully_paid = serializers.BooleanField(read_only=True)
 	production_status = serializers.CharField(read_only=True)
+	effective_production_days = serializers.IntegerField(read_only=True)
+	estimated_days_remaining = serializers.IntegerField(read_only=True, allow_null=True)
 	assigned_expert_name = serializers.CharField(
 		source="assigned_expert.full_name", read_only=True, allow_null=True
 	)
@@ -147,6 +209,14 @@ class OrderSerializer(serializers.ModelSerializer):
 			"payment_proofs",
 			"assigned_expert",
 			"assigned_expert_name",
+			"assigned_at",
+			"queue_entered_at",
+			"production_days_base",
+			"production_days_override",
+			"effective_production_days",
+			"estimated_ready_at",
+			"queue_position",
+			"estimated_days_remaining",
 			"estimated_completion_days",
 			"expert_started_at",
 			"expert_completed_at",
@@ -159,7 +229,19 @@ class OrderSerializer(serializers.ModelSerializer):
 			"status",
 			"total_price",
 			"amount_paid",
+			"assigned_expert",
 			"assigned_expert_name",
+			"assigned_at",
+			"queue_entered_at",
+			"production_days_base",
+			"production_days_override",
+			"effective_production_days",
+			"estimated_ready_at",
+			"queue_position",
+			"estimated_days_remaining",
+			"estimated_completion_days",
+			"expert_started_at",
+			"expert_completed_at",
 			"production_status",
 			"created_at",
 			"updated_at",
@@ -198,9 +280,11 @@ class CustomOrderPaymentProofSerializer(serializers.ModelSerializer):
 		model = CustomOrderPaymentProof
 		fields = [
 			"id",
+			"custom_order",
 			"image",
 			"amount",
 			"status",
+			"customer_note",
 			"admin_note",
 			"reviewed_at",
 			"created_at",
@@ -280,11 +364,50 @@ class CustomOrderDecisionSerializer(serializers.Serializer):
 
 
 class CustomOrderPaymentProofCreateSerializer(serializers.ModelSerializer):
+	note = serializers.CharField(required=False, allow_blank=True, write_only=True)
+
 	class Meta:
 		model = CustomOrderPaymentProof
-		fields = ["image", "amount"]
+		fields = ["image", "amount", "customer_note", "note"]
+		extra_kwargs = {"customer_note": {"required": False, "allow_blank": True}}
 
 	def validate_amount(self, value):
 		if value <= 0:
 			raise serializers.ValidationError("Amount must be greater than zero.")
 		return value
+
+	def validate(self, attrs):
+		note = attrs.pop("note", None)
+		if note and not attrs.get("customer_note"):
+			attrs["customer_note"] = note
+		custom_order = self.context.get("custom_order")
+		amount = attrs.get("amount")
+		if custom_order is None or amount is None:
+			return attrs
+		remaining = custom_order.remaining_amount
+		if remaining is None:
+			raise serializers.ValidationError({"amount": "Quote is required before payment."})
+		pending = Decimal("0.00")
+		for row in custom_order.payment_proofs.filter(
+			status=CustomOrderPaymentProof.VerificationStatus.PENDING
+		):
+			pending += row.amount
+		available = (remaining - pending).quantize(Decimal("0.01"))
+		if available < 0:
+			available = Decimal("0.00")
+		if amount > available:
+			raise serializers.ValidationError(
+				{"amount": f"Amount cannot exceed remaining balance ({available})."}
+			)
+		if not custom_order.has_minimum_deposit:
+			deposit = custom_order.deposit_required
+			if deposit is not None and amount < deposit:
+				raise serializers.ValidationError(
+					{
+						"amount": (
+							f"Deposit proof must be at least {deposit} "
+							f"(50% of quoted price)."
+						)
+					}
+				)
+		return attrs

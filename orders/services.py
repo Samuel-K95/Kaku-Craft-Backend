@@ -40,27 +40,52 @@ def get_or_create_cart(user):
 	return cart
 
 
-def add_to_cart(user, product_id, quantity=1):
-	if quantity < 1:
-		raise ValidationError({"quantity": "Quantity must be at least 1."})
+SHOPPABLE_STATUSES = (
+	Product.ProductStatus.ACTIVE,
+	Product.ProductStatus.OUT_OF_STOCK,
+)
 
+
+def _get_shoppable_product(product_id):
 	try:
-		product = Product.objects.get(
+		return Product.objects.get(
 			pk=product_id,
 			is_active=True,
-			status=Product.ProductStatus.ACTIVE,
+			status__in=SHOPPABLE_STATUSES,
 		)
 	except Product.DoesNotExist as exc:
 		raise ValidationError({"product_id": "Product not found or unavailable."}) from exc
 
+
+def _assert_quantity_against_stock(product, quantity):
+	"""In-stock items cannot exceed available units; OOS is made-to-order."""
+	if product.status == Product.ProductStatus.OUT_OF_STOCK or product.stock_quantity <= 0:
+		return
+	if quantity > product.stock_quantity:
+		raise ValidationError(
+			{
+				"quantity": (
+					f"Only {product.stock_quantity} unit(s) of '{product.name}' available."
+				)
+			}
+		)
+
+
+def add_to_cart(user, product_id, quantity=1):
+	if quantity < 1:
+		raise ValidationError({"quantity": "Quantity must be at least 1."})
+
+	product = _get_shoppable_product(product_id)
 	cart = get_or_create_cart(user)
 	item, created = CartItem.objects.get_or_create(
 		cart=cart,
 		product=product,
 		defaults={"quantity": quantity},
 	)
+	new_qty = quantity if created else item.quantity + quantity
+	_assert_quantity_against_stock(product, new_qty)
 	if not created:
-		item.quantity += quantity
+		item.quantity = new_qty
 		item.save(update_fields=["quantity", "updated_at"])
 	return item
 
@@ -74,10 +99,11 @@ def create_order_from_cart(user, *, shipping_address="", notes="", discount_code
 
 	for item in items:
 		product = item.product
-		if not product.is_active or product.status != Product.ProductStatus.ACTIVE:
+		if not product.is_active or product.status not in SHOPPABLE_STATUSES:
 			raise ValidationError(
 				{"cart": f"Product '{product.name}' is no longer available."}
 			)
+		_assert_quantity_against_stock(product, item.quantity)
 
 	discount = None
 	if discount_code:
@@ -109,19 +135,28 @@ def create_order_from_cart(user, *, shipping_address="", notes="", discount_code
 	note_bits = [notes or ""]
 	if discount:
 		note_bits.append(f"Discount applied: {discount.code}")
+	# 100% discount / free order: skip payment gate and start production.
+	initial_status = Order.Status.PENDING_PAYMENT
+	initial_paid = Decimal("0.00")
+	if total <= 0:
+		initial_status = Order.Status.IN_PROGRESS
+		initial_paid = Decimal("0.00")
+
 	order = Order.objects.create(
 		user=user,
 		total_price=total,
-		amount_paid=Decimal("0.00"),
+		amount_paid=initial_paid,
 		shipping_address=shipping_address or "",
 		notes="\n".join(b for b in note_bits if b).strip(),
-		status=Order.Status.PENDING_PAYMENT,
+		status=initial_status,
 	)
 
 	for oi in order_items:
 		oi.order = order
 	OrderItem.objects.bulk_create(order_items)
 	cart.items.all().delete()
+	if total <= 0:
+		_decrement_stock_for_order(order)
 	return order
 
 
@@ -135,6 +170,41 @@ def assert_order_transition(order, new_status):
 				)
 			}
 		)
+
+
+def pending_proof_reserved(order, *, exclude_proof_id=None):
+	qs = order.payment_proofs.filter(status=PaymentProof.VerificationStatus.PENDING)
+	if exclude_proof_id is not None:
+		qs = qs.exclude(pk=exclude_proof_id)
+	total = Decimal("0.00")
+	for row in qs:
+		total += row.amount
+	return total.quantize(Decimal("0.01"))
+
+
+@transaction.atomic
+def transition_order_to_in_progress(order, *, decrement_stock=True):
+	"""Shared path for payment/admin/expert starts — deposit + stock once."""
+	if not order.has_minimum_deposit:
+		raise ValidationError(
+			{"amount_paid": "At least 50% deposit must be paid before production."}
+		)
+	if order.status == Order.Status.IN_PROGRESS:
+		from .queue import maybe_enter_queue, recompute_expert_queue
+
+		if maybe_enter_queue(order) and order.assigned_expert_id:
+			recompute_expert_queue(order.assigned_expert_id)
+		return order
+	assert_order_transition(order, Order.Status.IN_PROGRESS)
+	order.status = Order.Status.IN_PROGRESS
+	order.save(update_fields=["status", "updated_at"])
+	if decrement_stock:
+		_decrement_stock_for_order(order)
+	from .queue import maybe_enter_queue, recompute_expert_queue
+
+	if maybe_enter_queue(order) and order.assigned_expert_id:
+		recompute_expert_queue(order.assigned_expert_id)
+	return order
 
 
 @transaction.atomic
@@ -151,7 +221,9 @@ def apply_payment_proof_decision(proof, *, approved, reviewer, admin_note=""):
 		proof.status = PaymentProof.VerificationStatus.APPROVED
 		proof.save(update_fields=["status", "reviewed_by", "reviewed_at", "admin_note"])
 
-		order.amount_paid = (order.amount_paid + proof.amount).quantize(Decimal("0.01"))
+		room = (order.remaining_amount).quantize(Decimal("0.01"))
+		applied = proof.amount if proof.amount <= room else room
+		order.amount_paid = (order.amount_paid + applied).quantize(Decimal("0.01"))
 		update_fields = ["amount_paid", "updated_at"]
 
 		if order.status == Order.Status.PAYMENT_SUBMITTED:
@@ -159,10 +231,12 @@ def apply_payment_proof_decision(proof, *, approved, reviewer, admin_note=""):
 			order.status = Order.Status.PAYMENT_VERIFIED
 			update_fields.append("status")
 
+		stock_should_decrement = False
 		if order.has_minimum_deposit and order.status == Order.Status.PAYMENT_VERIFIED:
 			assert_order_transition(order, Order.Status.IN_PROGRESS)
 			order.status = Order.Status.IN_PROGRESS
 			update_fields.append("status")
+			stock_should_decrement = True
 
 		if order.is_fully_paid and order.status == Order.Status.DELIVERED:
 			assert_order_transition(order, Order.Status.COMPLETED)
@@ -170,10 +244,21 @@ def apply_payment_proof_decision(proof, *, approved, reviewer, admin_note=""):
 			update_fields.append("status")
 
 		order.save(update_fields=list(dict.fromkeys(update_fields)))
+		if stock_should_decrement:
+			_decrement_stock_for_order(order)
+
+		# Deposit may unlock queue membership for an already-assigned expert.
+		from .queue import maybe_enter_queue, recompute_expert_queue
+
+		if maybe_enter_queue(order) and order.assigned_expert_id:
+			recompute_expert_queue(order.assigned_expert_id)
 	else:
 		proof.status = PaymentProof.VerificationStatus.REJECTED
 		proof.save(update_fields=["status", "reviewed_by", "reviewed_at", "admin_note"])
-		if order.status == Order.Status.PAYMENT_SUBMITTED:
+		other_pending = order.payment_proofs.filter(
+			status=PaymentProof.VerificationStatus.PENDING
+		).exclude(pk=proof.pk).exists()
+		if order.status == Order.Status.PAYMENT_SUBMITTED and not other_pending:
 			order.status = Order.Status.PENDING_PAYMENT
 			order.save(update_fields=["status", "updated_at"])
 
@@ -202,6 +287,25 @@ def _bump_sold_counts(order):
 			)
 
 
+def _decrement_stock_for_order(order):
+	"""Reduce stock for in-stock lines; OOS/pre-order lines stay at 0."""
+	from django.db.models import F
+
+	for item in order.items.select_related("product"):
+		if not item.product_id:
+			continue
+		product = item.product
+		if product.stock_quantity <= 0:
+			continue
+		Product.objects.filter(pk=product.pk, stock_quantity__gte=item.quantity).update(
+			stock_quantity=F("stock_quantity") - item.quantity
+		)
+		fresh = Product.objects.filter(pk=product.pk).first()
+		if fresh:
+			fresh.sync_stock_status()
+			fresh.save(update_fields=["status", "updated_at"])
+
+
 @transaction.atomic
 def complete_order_if_paid(order):
 	if order.status != Order.Status.DELIVERED:
@@ -214,6 +318,7 @@ def complete_order_if_paid(order):
 	order.status = Order.Status.COMPLETED
 	order.save(update_fields=["status", "updated_at"])
 	_bump_sold_counts(order)
+	# Stock already decremented when the order entered in_progress after deposit.
 	return order
 
 
