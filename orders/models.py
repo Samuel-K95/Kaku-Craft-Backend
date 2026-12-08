@@ -84,6 +84,12 @@ class Order(models.Model):
 		blank=True,
 		related_name="assigned_orders",
 	)
+	assigned_at = models.DateTimeField(null=True, blank=True)
+	queue_entered_at = models.DateTimeField(null=True, blank=True)
+	production_days_base = models.PositiveIntegerField(null=True, blank=True)
+	production_days_override = models.PositiveIntegerField(null=True, blank=True)
+	estimated_ready_at = models.DateField(null=True, blank=True)
+	queue_position = models.PositiveIntegerField(null=True, blank=True)
 	estimated_completion_days = models.PositiveIntegerField(null=True, blank=True)
 	expert_started_at = models.DateTimeField(null=True, blank=True)
 	expert_completed_at = models.DateTimeField(null=True, blank=True)
@@ -96,6 +102,8 @@ class Order(models.Model):
 			models.Index(fields=["status"]),
 			models.Index(fields=["created_at"]),
 			models.Index(fields=["user", "status"]),
+			models.Index(fields=["assigned_expert", "queue_entered_at"]),
+			models.Index(fields=["assigned_expert", "queue_position"]),
 		]
 
 	def __str__(self):
@@ -128,6 +136,24 @@ class Order(models.Model):
 		if self.expert_started_at or self.status == self.Status.IN_PROGRESS:
 			return "in_progress"
 		return "not_started"
+
+	@property
+	def effective_production_days(self):
+		"""Job length for queue math: override → base → default 14 (not calendar ETA)."""
+		if self.production_days_override is not None:
+			return self.production_days_override
+		if self.production_days_base is not None:
+			return self.production_days_base
+		return 14
+
+	@property
+	def estimated_days_remaining(self):
+		from django.utils import timezone
+
+		if not self.estimated_ready_at:
+			return None
+		delta = (self.estimated_ready_at - timezone.localdate()).days
+		return max(0, delta)
 
 
 class OrderItem(models.Model):
@@ -176,6 +202,7 @@ class PaymentProof(models.Model):
 		choices=VerificationStatus.choices,
 		default=VerificationStatus.PENDING,
 	)
+	customer_note = models.TextField(blank=True)
 	admin_note = models.TextField(blank=True)
 	reviewed_by = models.ForeignKey(
 		settings.AUTH_USER_MODEL,
@@ -288,6 +315,7 @@ class CustomOrderPaymentProof(models.Model):
 		choices=VerificationStatus.choices,
 		default=VerificationStatus.PENDING,
 	)
+	customer_note = models.TextField(blank=True)
 	admin_note = models.TextField(blank=True)
 	reviewed_by = models.ForeignKey(
 		settings.AUTH_USER_MODEL,
