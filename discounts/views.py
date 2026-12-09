@@ -7,7 +7,11 @@ from products.models import Product
 from products.permissions import IsAdminOrSuperAdmin
 
 from .models import Discount
-from .serializers import DiscountSerializer, DiscountValidateSerializer
+from .serializers import (
+    DiscountPreviewSerializer,
+    DiscountSerializer,
+    DiscountValidateSerializer,
+)
 from .services import get_active_discount, preview_discount
 
 
@@ -48,12 +52,14 @@ class DiscountValidateView(APIView):
             )
         if not lines:
             return Response(
-                {
-                    "code": discount.code,
-                    "name": discount.name,
-                    "discount_type": discount.discount_type,
-                    "value": discount.value,
-                    "valid": True,
-                }
+                DiscountPreviewSerializer(
+                    {
+                        "code": discount.code,
+                        "name": discount.name,
+                        "discount_type": discount.discount_type,
+                        "value": discount.value,
+                        "valid": True,
+                    }
+                ).data
             )
-        return Response(preview_discount(discount, lines))
+        return Response(DiscountPreviewSerializer(preview_discount(discount, lines)).data)

@@ -17,7 +17,24 @@ def get_active_discount(code: str) -> Discount:
     now = timezone.now()
     if not discount.is_active or not (discount.starts_at <= now <= discount.ends_at):
         raise ValidationError({"discount_code": "This discount is not active."})
+    if discount.max_uses is not None and discount.times_used >= discount.max_uses:
+        raise ValidationError({"discount_code": "This discount has reached its usage limit."})
     return discount
+
+
+def redeem_discount(discount: Discount) -> None:
+    """Increment usage under row lock; raise if the cap was hit in a race."""
+    from django.db import transaction
+
+    with transaction.atomic():
+        locked = Discount.objects.select_for_update().get(pk=discount.pk)
+        if locked.max_uses is not None and locked.times_used >= locked.max_uses:
+            raise ValidationError(
+                {"discount_code": "This discount has reached its usage limit."}
+            )
+        locked.times_used += 1
+        locked.save(update_fields=["times_used", "updated_at"])
+        discount.times_used = locked.times_used
 
 
 def compute_line_discount(discount: Discount, unit_price: Decimal, product_id: int) -> Decimal:
