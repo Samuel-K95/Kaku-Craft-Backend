@@ -28,12 +28,18 @@ if _env_path.exists():
 			_value = _value.strip().strip('"').strip("'")
 			os.environ.setdefault(_key, _value)
 
-SECRET_KEY = os.getenv(
-	"DJANGO_SECRET_KEY",
-	"django-insecure-dev-only-key-change-me-please-1234567890",
-)
+_DEFAULT_INSECURE_KEY = "django-insecure-dev-only-key-change-me-please-1234567890"
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", _DEFAULT_INSECURE_KEY)
 
 DEBUG = os.getenv("DJANGO_DEBUG", "true").lower() == "true"
+
+if not DEBUG:
+	from django.core.exceptions import ImproperlyConfigured
+
+	if not os.getenv("DJANGO_SECRET_KEY") or SECRET_KEY == _DEFAULT_INSECURE_KEY:
+		raise ImproperlyConfigured(
+			"DJANGO_SECRET_KEY must be set to a unique value when DJANGO_DEBUG=false."
+		)
 
 ALLOWED_HOSTS = [
 	host.strip()
@@ -87,7 +93,11 @@ MIDDLEWARE = [
 ]
 
 # Staging/dev default: allow any frontend origin until the host is finalized.
-CORS_ALLOW_ALL_ORIGINS = os.getenv("DJANGO_CORS_ALLOW_ALL_ORIGINS", "true").lower() == "true"
+# Default open in DEBUG; closed in production unless explicitly enabled.
+_CORS_ALL_DEFAULT = "true" if DEBUG else "false"
+CORS_ALLOW_ALL_ORIGINS = (
+	os.getenv("DJANGO_CORS_ALLOW_ALL_ORIGINS", _CORS_ALL_DEFAULT).lower() == "true"
+)
 CORS_ALLOW_CREDENTIALS = os.getenv("DJANGO_CORS_ALLOW_CREDENTIALS", "true").lower() == "true"
 CORS_ALLOWED_ORIGINS = [
 	origin.strip()
