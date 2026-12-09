@@ -34,6 +34,16 @@ ALLOWED_ORDER_TRANSITIONS = {
 	Order.Status.CANCELLED: set(),
 }
 
+ALLOWED_CUSTOM_ORDER_TRANSITIONS = {
+	CustomOrder.Status.PAYMENT_SUBMITTED: {CustomOrder.Status.IN_PROGRESS},
+	CustomOrder.Status.AWAITING_PAYMENT: {CustomOrder.Status.IN_PROGRESS},
+	CustomOrder.Status.IN_PROGRESS: {CustomOrder.Status.COMPLETED},
+	CustomOrder.Status.COMPLETED: set(),
+	CustomOrder.Status.PENDING_REVIEW: set(),
+	CustomOrder.Status.APPROVED: set(),
+	CustomOrder.Status.REJECTED: set(),
+}
+
 
 def get_or_create_cart(user):
 	cart, _ = Cart.objects.get_or_create(user=user)
@@ -92,13 +102,21 @@ def add_to_cart(user, product_id, quantity=1):
 
 @transaction.atomic
 def create_order_from_cart(user, *, shipping_address="", notes="", discount_code=""):
-	cart = get_or_create_cart(user)
-	items = list(cart.items.select_related("product"))
+	cart, _ = Cart.objects.get_or_create(user=user)
+	cart = Cart.objects.select_for_update().get(pk=cart.pk)
+	items = list(cart.items.select_related("product").select_for_update())
 	if not items:
 		raise ValidationError({"cart": "Cart is empty."})
 
+	# Lock product rows so parallel checkouts cannot oversell the same units.
+	product_ids = [item.product_id for item in items if item.product_id]
+	locked = {
+		p.pk: p
+		for p in Product.objects.select_for_update().filter(pk__in=product_ids)
+	}
+
 	for item in items:
-		product = item.product
+		product = locked.get(item.product_id) or item.product
 		if not product.is_active or product.status not in SHOPPABLE_STATUSES:
 			raise ValidationError(
 				{"cart": f"Product '{product.name}' is no longer available."}
@@ -107,28 +125,38 @@ def create_order_from_cart(user, *, shipping_address="", notes="", discount_code
 
 	discount = None
 	if discount_code:
-		from discounts.services import compute_line_discount, get_active_discount
+		from discounts.services import (
+			compute_line_discount,
+			get_active_discount,
+			redeem_discount,
+		)
 
 		discount = get_active_discount(discount_code)
 
 	order_items = []
 	total = Decimal("0.00")
 	for item in items:
-		unit = item.product.price
+		product = locked.get(item.product_id) or item.product
+		unit = product.price
 		if discount:
-			unit = (unit - compute_line_discount(discount, unit, item.product_id)).quantize(
+			unit = (unit - compute_line_discount(discount, unit, product.pk)).quantize(
 				Decimal("0.01")
 			)
 		line_total = (unit * item.quantity).quantize(Decimal("0.01"))
 		total += line_total
+		# ACTIVE with on-hand units = inventory-backed; OOS/zero = made-to-order.
+		stock_required = (
+			product.status == Product.ProductStatus.ACTIVE and product.stock_quantity > 0
+		)
 		order_items.append(
 			OrderItem(
 				order=None,  # set after create
-				product=item.product,
-				product_name=item.product.name,
+				product=product,
+				product_name=product.name,
 				unit_price=unit,
 				quantity=item.quantity,
 				line_total=line_total,
+				stock_required=stock_required,
 			)
 		)
 
@@ -155,8 +183,10 @@ def create_order_from_cart(user, *, shipping_address="", notes="", discount_code
 		oi.order = order
 	OrderItem.objects.bulk_create(order_items)
 	cart.items.all().delete()
-	if total <= 0:
-		_decrement_stock_for_order(order)
+	if discount:
+		redeem_discount(discount)
+	# Reserve inventory at checkout for stock-backed lines (restored on cancel).
+	_decrement_stock_for_order(order, mark_adjusted=True)
 	return order
 
 
@@ -167,6 +197,18 @@ def assert_order_transition(order, new_status):
 			{
 				"status": (
 					f"Cannot move order from '{order.status}' to '{new_status}'."
+				)
+			}
+		)
+
+
+def assert_custom_order_transition(custom_order, new_status):
+	allowed = ALLOWED_CUSTOM_ORDER_TRANSITIONS.get(custom_order.status, set())
+	if new_status not in allowed:
+		raise ValidationError(
+			{
+				"status": (
+					f"Cannot move custom order from '{custom_order.status}' to '{new_status}'."
 				)
 			}
 		)
@@ -185,6 +227,7 @@ def pending_proof_reserved(order, *, exclude_proof_id=None):
 @transaction.atomic
 def transition_order_to_in_progress(order, *, decrement_stock=True):
 	"""Shared path for payment/admin/expert starts — deposit + stock once."""
+	order = Order.objects.select_for_update().get(pk=order.pk)
 	if not order.has_minimum_deposit:
 		raise ValidationError(
 			{"amount_paid": "At least 50% deposit must be paid before production."}
@@ -199,7 +242,7 @@ def transition_order_to_in_progress(order, *, decrement_stock=True):
 	order.status = Order.Status.IN_PROGRESS
 	order.save(update_fields=["status", "updated_at"])
 	if decrement_stock:
-		_decrement_stock_for_order(order)
+		_decrement_stock_for_order(order, mark_adjusted=True)
 	from .queue import maybe_enter_queue, recompute_expert_queue
 
 	if maybe_enter_queue(order) and order.assigned_expert_id:
@@ -209,6 +252,7 @@ def transition_order_to_in_progress(order, *, decrement_stock=True):
 
 @transaction.atomic
 def apply_payment_proof_decision(proof, *, approved, reviewer, admin_note=""):
+	proof = PaymentProof.objects.select_for_update().select_related("order").get(pk=proof.pk)
 	if proof.status != PaymentProof.VerificationStatus.PENDING:
 		raise ValidationError({"status": "This payment proof was already reviewed."})
 
@@ -238,14 +282,18 @@ def apply_payment_proof_decision(proof, *, approved, reviewer, admin_note=""):
 			update_fields.append("status")
 			stock_should_decrement = True
 
+		became_completed = False
 		if order.is_fully_paid and order.status == Order.Status.DELIVERED:
 			assert_order_transition(order, Order.Status.COMPLETED)
 			order.status = Order.Status.COMPLETED
 			update_fields.append("status")
+			became_completed = True
 
 		order.save(update_fields=list(dict.fromkeys(update_fields)))
 		if stock_should_decrement:
-			_decrement_stock_for_order(order)
+			_decrement_stock_for_order(order, mark_adjusted=True)
+		if became_completed:
+			_bump_sold_counts(order)
 
 		# Deposit may unlock queue membership for an already-assigned expert.
 		from .queue import maybe_enter_queue, recompute_expert_queue
@@ -267,13 +315,31 @@ def apply_payment_proof_decision(proof, *, approved, reviewer, admin_note=""):
 
 @transaction.atomic
 def mark_order_delivered(order):
+	from django.utils import timezone
+
+	order = Order.objects.select_for_update().get(pk=order.pk)
+	if order.status == Order.Status.COMPLETED:
+		return order
+	if order.status == Order.Status.DELIVERED:
+		if order.is_fully_paid:
+			assert_order_transition(order, Order.Status.COMPLETED)
+			order.status = Order.Status.COMPLETED
+			order.save(update_fields=["status", "updated_at"])
+			_bump_sold_counts(order)
+		return order
 	assert_order_transition(order, Order.Status.DELIVERED)
 	order.status = Order.Status.DELIVERED
-	order.save(update_fields=["status", "updated_at"])
+	update_fields = ["status", "updated_at"]
+	# If an expert had started the job, close their clock when admin marks delivered.
+	if order.expert_started_at and order.expert_completed_at is None:
+		order.expert_completed_at = timezone.now()
+		update_fields.append("expert_completed_at")
+	order.save(update_fields=update_fields)
 	if order.is_fully_paid:
 		assert_order_transition(order, Order.Status.COMPLETED)
 		order.status = Order.Status.COMPLETED
 		order.save(update_fields=["status", "updated_at"])
+		_bump_sold_counts(order)
 	return order
 
 
@@ -287,27 +353,142 @@ def _bump_sold_counts(order):
 			)
 
 
-def _decrement_stock_for_order(order):
-	"""Reduce stock for in-stock lines; OOS/pre-order lines stay at 0."""
-	from django.db.models import F
+def _decrement_stock_for_order(order, *, mark_adjusted=False):
+	"""Reduce stock for inventory-backed lines; made-to-order lines stay untouched."""
+	if getattr(order, "stock_adjusted", False):
+		return
 
+	adjusted_any = False
 	for item in order.items.select_related("product"):
 		if not item.product_id:
 			continue
-		product = item.product
-		if product.stock_quantity <= 0:
+		# Legacy rows (pre stock_required): treat positive on-hand as inventory-backed.
+		requires = bool(getattr(item, "stock_required", False))
+		product = Product.objects.select_for_update().get(pk=item.product_id)
+		if not requires:
+			# Made-to-order / OOS at checkout — never invent a failure or phantom take.
 			continue
-		Product.objects.filter(pk=product.pk, stock_quantity__gte=item.quantity).update(
-			stock_quantity=F("stock_quantity") - item.quantity
-		)
-		fresh = Product.objects.filter(pk=product.pk).first()
-		if fresh:
-			fresh.sync_stock_status()
-			fresh.save(update_fields=["status", "updated_at"])
+		if product.stock_quantity < item.quantity:
+			raise ValidationError(
+				{"stock": f"Insufficient stock for '{product.name}'."}
+			)
+		product.stock_quantity -= item.quantity
+		product.sync_stock_status()
+		product.save(update_fields=["stock_quantity", "status", "updated_at"])
+		# Keep size-variant totals aligned with product stock when variants exist.
+		_decrement_variant_pool(product, item.quantity)
+		item.stock_taken = item.quantity
+		item.save(update_fields=["stock_taken"])
+		adjusted_any = True
+
+	if mark_adjusted and adjusted_any:
+		Order.objects.filter(pk=order.pk).update(stock_adjusted=True)
+		order.stock_adjusted = True
+	elif mark_adjusted and not adjusted_any:
+		# Pure MTO carts: mark adjusted so we don't re-attempt later.
+		Order.objects.filter(pk=order.pk).update(stock_adjusted=True)
+		order.stock_adjusted = True
+
+
+def _decrement_variant_pool(product, quantity):
+	"""Distribute a product-level take across size variants (largest first)."""
+	from products.models import ProductSizeVariant
+
+	variants = list(
+		ProductSizeVariant.objects.select_for_update()
+		.filter(product=product, stock_quantity__gt=0)
+		.order_by("-stock_quantity", "size")
+	)
+	if not variants:
+		return
+	remaining = quantity
+	for variant in variants:
+		if remaining <= 0:
+			break
+		take = min(variant.stock_quantity, remaining)
+		variant.stock_quantity -= take
+		variant.save(update_fields=["stock_quantity"])
+		remaining -= take
+
+
+def _restore_variant_pool(product, quantity):
+	"""Put restored units back onto the first variant (or create ONE size)."""
+	from products.models import ProductSizeVariant
+
+	variant = (
+		ProductSizeVariant.objects.select_for_update()
+		.filter(product=product)
+		.order_by("size")
+		.first()
+	)
+	if not variant:
+		return
+	variant.stock_quantity += quantity
+	variant.save(update_fields=["stock_quantity"])
+
+
+def _restore_stock_for_order(order):
+	"""Return inventory taken for this order (cancel-from-production)."""
+	if not getattr(order, "stock_adjusted", False):
+		return
+
+	for item in order.items.select_related("product"):
+		taken = int(item.stock_taken or 0)
+		if taken <= 0 or not item.product_id:
+			continue
+		product = Product.objects.select_for_update().get(pk=item.product_id)
+		product.stock_quantity += taken
+		product.sync_stock_status()
+		product.save(update_fields=["stock_quantity", "status", "updated_at"])
+		_restore_variant_pool(product, taken)
+		item.stock_taken = 0
+		item.save(update_fields=["stock_taken"])
+
+	Order.objects.filter(pk=order.pk).update(stock_adjusted=False)
+	order.stock_adjusted = False
+
+
+@transaction.atomic
+def cancel_order(order):
+	"""Cancel an open order and restore inventory when production had reserved it."""
+	from .queue import leave_expert_queue, recompute_expert_queue
+
+	order = Order.objects.select_for_update().get(pk=order.pk)
+	expert_id = order.assigned_expert_id
+	assert_order_transition(order, Order.Status.CANCELLED)
+	_restore_stock_for_order(order)
+	order.status = Order.Status.CANCELLED
+	order.expert_started_at = None
+	order.expert_completed_at = None
+	order.production_days_override = None
+	order.estimated_completion_days = None
+	order.queue_entered_at = None
+	order.queue_position = None
+	order.estimated_ready_at = None
+	order.save(
+		update_fields=[
+			"status",
+			"expert_started_at",
+			"expert_completed_at",
+			"production_days_override",
+			"estimated_completion_days",
+			"queue_entered_at",
+			"queue_position",
+			"estimated_ready_at",
+			"updated_at",
+		]
+	)
+	leave_expert_queue(order)
+	if expert_id:
+		recompute_expert_queue(expert_id)
+	return order
 
 
 @transaction.atomic
 def complete_order_if_paid(order):
+	order = Order.objects.select_for_update().get(pk=order.pk)
+	if order.status == Order.Status.COMPLETED:
+		return order
 	if order.status != Order.Status.DELIVERED:
 		raise ValidationError({"status": "Order must be delivered before completion."})
 	if not order.is_fully_paid:
@@ -318,7 +499,7 @@ def complete_order_if_paid(order):
 	order.status = Order.Status.COMPLETED
 	order.save(update_fields=["status", "updated_at"])
 	_bump_sold_counts(order)
-	# Stock already decremented when the order entered in_progress after deposit.
+	# Stock already reserved at checkout for inventory-backed lines.
 	return order
 
 

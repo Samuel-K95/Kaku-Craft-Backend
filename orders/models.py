@@ -93,6 +93,8 @@ class Order(models.Model):
 	estimated_completion_days = models.PositiveIntegerField(null=True, blank=True)
 	expert_started_at = models.DateTimeField(null=True, blank=True)
 	expert_completed_at = models.DateTimeField(null=True, blank=True)
+	# True after production path has taken inventory; cancel restores when set.
+	stock_adjusted = models.BooleanField(default=False)
 	created_at = models.DateTimeField(auto_now_add=True)
 	updated_at = models.DateTimeField(auto_now=True)
 
@@ -128,12 +130,16 @@ class Order(models.Model):
 
 	@property
 	def production_status(self):
+		if self.status == self.Status.CANCELLED:
+			return "not_started"
 		if self.expert_completed_at or self.status in {
 			self.Status.DELIVERED,
 			self.Status.COMPLETED,
 		}:
 			return "completed"
-		if self.expert_started_at or self.status == self.Status.IN_PROGRESS:
+		# Prefer expert clock over order status so "Update Days" / Finish stay accurate
+		# when admin moves an order to in_progress before the expert presses Start.
+		if self.expert_started_at:
 			return "in_progress"
 		return "not_started"
 
@@ -169,6 +175,10 @@ class OrderItem(models.Model):
 	unit_price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
 	quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
 	line_total = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
+	# True when the line was inventory-backed at checkout (not made-to-order).
+	stock_required = models.BooleanField(default=False)
+	# Units actually deducted from inventory (0 for made-to-order / OOS skips).
+	stock_taken = models.PositiveIntegerField(default=0)
 
 	def __str__(self):
 		return f"{self.product_name} x{self.quantity}"

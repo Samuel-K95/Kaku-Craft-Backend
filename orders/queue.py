@@ -28,14 +28,8 @@ def order_base_production_days(order) -> int:
 
 
 def is_deposit_ready(order) -> bool:
-	if order.has_minimum_deposit:
-		return True
-	return order.status in {
-		Order.Status.PAYMENT_VERIFIED,
-		Order.Status.IN_PROGRESS,
-		Order.Status.DELIVERED,
-		Order.Status.COMPLETED,
-	}
+	"""Queue membership requires the real 50% deposit, not status alone."""
+	return bool(order.has_minimum_deposit)
 
 
 def is_open_queue_job(order) -> bool:
@@ -126,16 +120,15 @@ def recompute_expert_queue(expert_id) -> int:
 		return 0
 
 	today = timezone.localdate()
-	head = jobs[0]
-	if head.expert_started_at:
-		anchor = timezone.localtime(head.expert_started_at).date()
-	else:
-		anchor = today
-
-	cursor = anchor
+	cursor = today
 	for index, job in enumerate(jobs, start=1):
 		duration = int(job.effective_production_days or DEFAULT_PRODUCTION_DAYS)
-		cursor = cursor + timedelta(days=duration)
+		if index == 1 and job.expert_started_at:
+			started = timezone.localtime(job.expert_started_at).date()
+			# Overdue head: ready-at is max(planned end, today), not today+full duration.
+			cursor = max(started + timedelta(days=duration), today)
+		else:
+			cursor = cursor + timedelta(days=duration)
 		job.queue_position = index
 		job.estimated_ready_at = cursor
 		# Legacy field: calendar days remaining (may be 0 when due today).

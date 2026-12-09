@@ -40,6 +40,7 @@ class OrderAdmin(admin.ModelAdmin):
 	list_filter = ["status"]
 	search_fields = ["user__email", "id"]
 	inlines = [OrderItemInline, PaymentProofInline]
+	readonly_fields = ["total_price", "amount_paid", "status", "stock_adjusted"]
 
 
 @admin.register(PaymentProof)
@@ -59,3 +60,4 @@ class CustomOrderAdmin(admin.ModelAdmin):
 	list_filter = ["status"]
 	search_fields = ["customer__email", "description"]
 	inlines = [CustomPaymentInline]
+	readonly_fields = ["quoted_price", "amount_paid", "status"]

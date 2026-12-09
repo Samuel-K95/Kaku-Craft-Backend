@@ -82,6 +82,11 @@ class ProductWriteSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
+    def validate_price(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError("Product price must be greater than zero.")
+        return value
+
     def _sync_variants(self, product, variants_data):
         if variants_data is None:
             return

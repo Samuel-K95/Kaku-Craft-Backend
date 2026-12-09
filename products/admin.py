@@ -39,6 +39,18 @@ class ProductAdmin(admin.ModelAdmin):
 	prepopulated_fields = {"slug": ("name",)}
 	inlines = [ProductSizeVariantInline, ProductImageInline]
 
+	def save_related(self, request, form, formsets, change):
+		super().save_related(request, form, formsets, change)
+		product = form.instance
+		variants = list(product.size_variants.all())
+		if not variants:
+			return
+		total = sum(v.stock_quantity for v in variants)
+		if product.stock_quantity != total:
+			product.stock_quantity = total
+			product.sync_stock_status()
+			product.save(update_fields=["stock_quantity", "status", "updated_at"])
+
 
 @admin.register(ProductImage)
 class ProductImageAdmin(admin.ModelAdmin):
