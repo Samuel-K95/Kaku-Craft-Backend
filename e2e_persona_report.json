@@ -1,0 +1,2206 @@
+{
+  "summary": {
+    "total_steps": 90,
+    "passed": 90,
+    "failed": 0,
+    "pass_rate": 100.0
+  },
+  "by_persona": {
+    "anonymous": {
+      "steps": 13,
+      "lines": [
+        "[PASS] public_catalog \u00b7 list_products (200)",
+        "[PASS] public_catalog \u00b7 product_detail_mto (200)",
+        "[PASS] public_catalog \u00b7 list_categories (200)",
+        "[PASS] auth_gates \u00b7 cart_requires_auth (401)",
+        "[PASS] auth_gates \u00b7 orders_require_auth (401)",
+        "[PASS] auth_gates \u00b7 expert_jobs_require_auth (401)",
+        "[PASS] cms \u00b7 content_list (200)",
+        "[PASS] cms \u00b7 assistant_ask (200)",
+        "[PASS] cms \u00b7 assistant_has_answer",
+        "[PASS] auth \u00b7 signup (201)",
+        "[PASS] auth \u00b7 signin_returns_jwt (200)",
+        "[PASS] auth \u00b7 signin_has_tokens",
+        "[PASS] auth \u00b7 token_refresh (200)"
+      ]
+    },
+    "customer": {
+      "steps": 42,
+      "lines": [
+        "[PASS] profile \u00b7 get_profile (200)",
+        "[PASS] profile \u00b7 profile_email",
+        "[PASS] profile \u00b7 edit_profile (200)",
+        "[PASS] wishlist_cart \u00b7 add_wishlist_mto (201)",
+        "[PASS] wishlist_cart \u00b7 cart_add_instock_qty2 (201)",
+        "[PASS] wishlist_cart \u00b7 cart_add_mto (201)",
+        "[PASS] wishlist_cart \u00b7 cart_detail (200)",
+        "[PASS] wishlist_cart \u00b7 cart_item_count_3",
+        "[PASS] wishlist_cart \u00b7 cart_update_qty (200)",
+        "[PASS] discount \u00b7 validate_PERSONA10 (200)",
+        "[PASS] checkout_deposit \u00b7 create_order (201)",
+        "[PASS] checkout_deposit \u00b7 order_pending_payment",
+        "[PASS] checkout_deposit \u00b7 stock_reserved_at_checkout",
+        "[PASS] checkout_deposit \u00b7 stock_required_true_for_instock",
+        "[PASS] checkout_deposit \u00b7 mto_not_stock_taken",
+        "[PASS] checkout_deposit \u00b7 cart_cleared_after_order",
+        "[PASS] checkout_deposit \u00b7 deposit_below_floor_rejected (400)",
+        "[PASS] checkout_deposit \u00b7 upload_deposit_proof (201)",
+        "[PASS] checkout_deposit \u00b7 customer_note_mapped",
+        "[PASS] checkout_deposit \u00b7 second_pending_proof_while_submitted (201)",
+        "[PASS] messaging \u00b7 start_conversation (201)",
+        "[PASS] checkout_deposit \u00b7 order_after_deposit (200)",
+        "[PASS] checkout_deposit \u00b7 has_minimum_deposit",
+        "[PASS] auth_gates \u00b7 customer_blocked_from_analytics (403)",
+        "[PASS] auth_gates \u00b7 customer_blocked_from_expert_jobs (403)",
+        "[PASS] remaining_pay \u00b7 upload_balance (201)",
+        "[PASS] remaining_pay \u00b7 final_order (200)",
+        "[PASS] remaining_pay \u00b7 order_completed",
+        "[PASS] reviews \u00b7 create_review (201)",
+        "[PASS] notifications \u00b7 list (200)",
+        "[PASS] notifications \u00b7 telegram_link (200)",
+        "[PASS] cancel_restores_stock \u00b7 create_order_for_cancel (201)",
+        "[PASS] cancel_restores_stock \u00b7 reserved_on_create",
+        "[PASS] cancel_restores_stock \u00b7 stock_restored",
+        "[PASS] assign_before_deposit \u00b7 create_unpaid_order (201)",
+        "[PASS] custom_order \u00b7 create_custom (201)",
+        "[PASS] custom_order \u00b7 custom_has_id",
+        "[PASS] custom_order \u00b7 create_custom_2 (201)",
+        "[PASS] custom_order \u00b7 confirm_quote (200)",
+        "[PASS] custom_order \u00b7 custom_deposit_upload (201)",
+        "[PASS] custom_order \u00b7 custom_balance_upload (201)",
+        "[PASS] password \u00b7 change_password_same_value (200)"
+      ]
+    },
+    "expert": {
+      "steps": 11,
+      "lines": [
+        "[PASS] desk_permissions \u00b7 other_expert_cannot_start (403)",
+        "[PASS] desk \u00b7 list_jobs (200)",
+        "[PASS] desk \u00b7 sees_assigned_job",
+        "[PASS] desk \u00b7 start_job (200)",
+        "[PASS] desk \u00b7 in_progress_status",
+        "[PASS] desk \u00b7 update_days_preserves_start (200)",
+        "[PASS] desk \u00b7 start_clock_unchanged",
+        "[PASS] desk \u00b7 complete_job (200)",
+        "[PASS] desk \u00b7 delivered_after_complete",
+        "[PASS] assign_before_deposit \u00b7 cannot_start_unpaid (400)",
+        "[PASS] auth_gates \u00b7 expert_blocked_from_analytics (403)"
+      ]
+    },
+    "admin": {
+      "steps": 21,
+      "lines": [
+        "[PASS] payment_review \u00b7 reject_proof (200)",
+        "[PASS] payment_review \u00b7 approve_deposit (200)",
+        "[PASS] admin_ops \u00b7 list_users (200)",
+        "[PASS] admin_ops \u00b7 list_experts (200)",
+        "[PASS] admin_ops \u00b7 analytics_monthly (200)",
+        "[PASS] messaging \u00b7 admin_reply (201)",
+        "[PASS] assign_queue \u00b7 assign_expert (200)",
+        "[PASS] assign_queue \u00b7 queue_entered",
+        "[PASS] assign_queue \u00b7 experts_workload (200)",
+        "[PASS] remaining_pay \u00b7 approve_balance (200)",
+        "[PASS] reviews \u00b7 approve_review (200)",
+        "[PASS] cancel_restores_stock \u00b7 cancel_order (200)",
+        "[PASS] assign_before_deposit \u00b7 assign_before_deposit (200)",
+        "[PASS] assign_before_deposit \u00b7 not_in_queue_yet",
+        "[PASS] custom_order \u00b7 reject_custom (200)",
+        "[PASS] custom_order \u00b7 approve_quote (200)",
+        "[PASS] custom_order \u00b7 custom_deposit_approve (200)",
+        "[PASS] custom_order \u00b7 custom_in_progress_after_deposit",
+        "[PASS] custom_order \u00b7 complete_without_full_pay_blocked (400)",
+        "[PASS] custom_order \u00b7 custom_completed (200)",
+        "[PASS] discount_guards \u00b7 100pct_requires_max_uses"
+      ]
+    },
+    "system_admin": {
+      "steps": 3,
+      "lines": [
+        "[PASS] impersonation \u00b7 cannot_impersonate_admin (403)",
+        "[PASS] impersonation \u00b7 impersonate_customer (200)",
+        "[PASS] impersonation \u00b7 impersonate_returns_tokens"
+      ]
+    }
+  },
+  "failures": [],
+  "steps": [
+    {
+      "persona": "anonymous",
+      "scenario": "public_catalog",
+      "step": "list_products",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "data": "[{'id': 6, 'category': 3, 'category_name': 'Persona Knit', 'category_slug': 'persona-knit', 'name': 'Persona MTO Shawl', 'slug': 'persona-mto-shawl', 'description': 'Made to order', 'price': '120.00', 'size': '', 'stock_quantity': 0, 'production_days': 14, 'source_key': None, 'status': 'out_of_stock', 'is_active': True, 'sold_count': 0, 'social_links': {}, 'images': [], 'size_variants': [], 'created_at': '2026-12-11T15:55:06.063030Z', 'updated_at': '2026-12-11T15:55:06.063030Z'}, {'id': 5, 'cate"
+      }
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "public_catalog",
+      "step": "product_detail_mto",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "stock_quantity": 0
+      }
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "public_catalog",
+      "step": "list_categories",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "data": "[{'id': 3, 'name': 'Persona Knit', 'slug': 'persona-knit', 'description': '', 'is_active': True, 'created_at': '2026-12-11T15:55:05.369458Z', 'updated_at': '2026-12-11T15:55:05.369458Z'}]"
+      }
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "auth_gates",
+      "step": "cart_requires_auth",
+      "ok": true,
+      "status_code": 401,
+      "detail": "",
+      "payload": {
+        "detail": "Authentication credentials were not provided."
+      }
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "auth_gates",
+      "step": "orders_require_auth",
+      "ok": true,
+      "status_code": 401,
+      "detail": "",
+      "payload": {
+        "detail": "Authentication credentials were not provided."
+      }
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "auth_gates",
+      "step": "expert_jobs_require_auth",
+      "ok": true,
+      "status_code": 401,
+      "detail": "",
+      "payload": {
+        "detail": "Authentication credentials were not provided."
+      }
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "cms",
+      "step": "content_list",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "data": "[{'id': 2, 'key': 'persona-hero', 'section': 'home_hero', 'title': 'Persona Hero', 'body': 'Studio story', 'data': {}, 'image': None, 'is_published': True, 'sort_order': 0, 'updated_at': '2026-12-11T15:55:07.130887Z', 'created_at': '2026-12-11T15:55:07.130887Z'}]"
+      }
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "cms",
+      "step": "assistant_ask",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "answer": "We require 50% deposit before production.",
+        "matches": [
+          {
+            "id": 2,
+            "question": "What is the deposit?",
+            "answer": "We require 50% deposit before production.",
+            "score": 8.0
+          }
+        ]
+      }
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "cms",
+      "step": "assistant_has_answer",
+      "ok": true,
+      "status_code": null,
+      "detail": "{'answer': 'We require 50% deposit before production.', 'matches': [{'id': 2, 'question': 'What is the deposit?', 'answer': 'We require 50% deposit before production.', 'score': 8.0}]}",
+      "payload": {}
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "auth",
+      "step": "signup",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 16,
+        "email": "persona.fresh@example.com",
+        "full_name": "Fresh Persona",
+        "role": "customer"
+      }
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "auth",
+      "step": "signin_returns_jwt",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzA5MDkxMCwiaWF0IjoxNzk3MDA0NTEwLCJqdGkiOiJmZjk3OTY2ODdmZTc0OGU3OWRkOWU5OTE5N2VmOGM5MSIsInVzZXJfaWQiOiIxMSIsInJvbGUiOiJjdXN0b21lciJ9.hLOvYuXEbey25eGXAwGbO1S43AD37Mj_E-BoZX1i63I",
+        "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzk3MDA4MTEwLCJpYXQiOjE3OTcwMDQ1MTAsImp0aSI6ImVkYmEwZDM4ZjkxMDRiNTI4ZGNkZTQ4Njc2MGNlNWUxIiwidXNlcl9pZCI6IjExIiwicm9sZSI6ImN1c3RvbWVyIn0.IVNe6mAZHyqRcsfAc8a1qvU5S3WK3kdvqvXbhYOjgZE",
+        "user": {
+          "id": 11,
+          "email": "persona.customer@example.com",
+          "full_name": "Persona Customer",
+          "role": "customer",
+          "profile_picture": null,
+          "date_joined": "2026-12-11T15:54:59.497024Z"
+        }
+      }
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "auth",
+      "step": "signin_has_tokens",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "anonymous",
+      "scenario": "auth",
+      "step": "token_refresh",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzk3MDA4MTEwLCJpYXQiOjE3OTcwMDQ1MTAsImp0aSI6IjhjZjFiYTc2NTYxMzRkOWFhODg4YmY1MTljZjFmNjVkIiwidXNlcl9pZCI6IjExIiwicm9sZSI6ImN1c3RvbWVyIn0.B4B_dluoY3z5BYHNOqU3iKa0Ra4YOmOhPbZ4amew9HY"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "profile",
+      "step": "get_profile",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 11,
+        "email": "persona.customer@example.com",
+        "full_name": "Persona Customer",
+        "role": "customer",
+        "profile_picture": null,
+        "date_joined": "2026-12-11T15:54:59.497024Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "profile",
+      "step": "profile_email",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "profile",
+      "step": "edit_profile",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "email": "persona.customer@example.com",
+        "full_name": "Persona Customer Updated",
+        "profile_picture": null
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "wishlist_cart",
+      "step": "add_wishlist_mto",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 2,
+        "product": 6,
+        "product_detail": {
+          "id": 6,
+          "category": 3,
+          "category_name": "Persona Knit",
+          "category_slug": "persona-knit",
+          "name": "Persona MTO Shawl",
+          "slug": "persona-mto-shawl",
+          "description": "Made to order",
+          "price": "120.00",
+          "size": "",
+          "stock_quantity": 0,
+          "production_days": 14,
+          "source_key": null,
+          "status": "out_of_stock",
+          "is_active": true,
+          "sold_count": 0,
+          "social_links": {},
+          "images": [],
+          "size_variants": [],
+          "created_at": "2026-12-11T15:55:06.063030Z",
+          "updated_at": "2026-12-11T15:55:06.063030Z"
+        },
+        "created_at": "2026-12-11T15:55:11.232054Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "wishlist_cart",
+      "step": "cart_add_instock_qty2",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "item": {
+          "id": 4,
+          "product": 5,
+          "product_name": "Persona Cardigan",
+          "product_slug": "persona-cardigan",
+          "product_image": "",
+          "stock_quantity": 10,
+          "production_days": 5,
+          "quantity": 2,
+          "unit_price": "200.00",
+          "subtotal": "400.00",
+          "created_at": "2026-12-11T15:55:12.607228Z",
+          "updated_at": "2026-12-11T15:55:12.607228Z"
+        },
+        "cart": {
+          "id": 3,
+          "items": [
+            {
+              "id": 4,
+              "product": 5,
+              "product_name": "Persona Cardigan",
+              "product_slug": "persona-cardigan",
+              "product_image": "",
+              "stock_quantity": 10,
+              "production_days": 5,
+              "quantity": 2,
+              "unit_price": "200.00",
+              "subtotal": "400.00",
+              "created_at": "2026-12-11T15:55:12.607228Z",
+              "updated_at": "2026-12-11T15:55:12.607228Z"
+            }
+          ],
+          "total_price": "400.00",
+          "item_count": 2,
+          "updated_at": "2026-12-11T15:55:12.157249Z"
+        }
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "wishlist_cart",
+      "step": "cart_add_mto",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "item": {
+          "id": 5,
+          "product": 6,
+          "product_name": "Persona MTO Shawl",
+          "product_slug": "persona-mto-shawl",
+          "product_image": "",
+          "stock_quantity": 0,
+          "production_days": 14,
+          "quantity": 1,
+          "unit_price": "120.00",
+          "subtotal": "120.00",
+          "created_at": "2026-12-11T15:55:14.372448Z",
+          "updated_at": "2026-12-11T15:55:14.372448Z"
+        },
+        "cart": {
+          "id": 3,
+          "items": [
+            {
+              "id": 4,
+              "product": 5,
+              "product_name": "Persona Cardigan",
+              "product_slug": "persona-cardigan",
+              "product_image": "",
+              "stock_quantity": 10,
+              "production_days": 5,
+              "quantity": 2,
+              "unit_price": "200.00",
+              "subtotal": "400.00",
+              "created_at": "2026-12-11T15:55:12.607228Z",
+              "updated_at": "2026-12-11T15:55:12.607228Z"
+            },
+            {
+              "id": 5,
+              "product": 6,
+              "product_name": "Persona MTO Shawl",
+              "product_slug": "persona-mto-shawl",
+              "product_image": "",
+              "stock_quantity": 0,
+              "production_days": 14,
+              "quantity": 1,
+              "unit_price": "120.00",
+              "subtotal": "120.00",
+              "created_at": "2026-12-11T15:55:14.372448Z",
+              "updated_at": "2026-12-11T15:55:14.372448Z"
+            }
+          ],
+          "total_price": "520.00",
+          "item_count": 3,
+          "updated_at": "2026-12-11T15:55:12.157249Z"
+        }
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "wishlist_cart",
+      "step": "cart_detail",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "items": [
+          {
+            "id": 4,
+            "product": 5,
+            "product_name": "Persona Cardigan",
+            "product_slug": "persona-cardigan",
+            "product_image": "",
+            "stock_quantity": 10,
+            "production_days": 5,
+            "quantity": 2,
+            "unit_price": "200.00",
+            "subtotal": "400.00",
+            "created_at": "2026-12-11T15:55:12.607228Z",
+            "updated_at": "2026-12-11T15:55:12.607228Z"
+          },
+          {
+            "id": 5,
+            "product": 6,
+            "product_name": "Persona MTO Shawl",
+            "product_slug": "persona-mto-shawl",
+            "product_image": "",
+            "stock_quantity": 0,
+            "production_days": 14,
+            "quantity": 1,
+            "unit_price": "120.00",
+            "subtotal": "120.00",
+            "created_at": "2026-12-11T15:55:14.372448Z",
+            "updated_at": "2026-12-11T15:55:14.372448Z"
+          }
+        ],
+        "total_price": "520.00",
+        "item_count": 3,
+        "updated_at": "2026-12-11T15:55:12.157249Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "wishlist_cart",
+      "step": "cart_item_count_3",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "wishlist_cart",
+      "step": "cart_update_qty",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "item": {
+          "id": 4,
+          "product": 5,
+          "product_name": "Persona Cardigan",
+          "product_slug": "persona-cardigan",
+          "product_image": "",
+          "stock_quantity": 10,
+          "production_days": 5,
+          "quantity": 1,
+          "unit_price": "200.00",
+          "subtotal": "200.00",
+          "created_at": "2026-12-11T15:55:12.607228Z",
+          "updated_at": "2026-12-11T15:55:17.573717Z"
+        },
+        "cart": {
+          "id": 3,
+          "items": [
+            {
+              "id": 4,
+              "product": 5,
+              "product_name": "Persona Cardigan",
+              "product_slug": "persona-cardigan",
+              "product_image": "",
+              "stock_quantity": 10,
+              "production_days": 5,
+              "quantity": 1,
+              "unit_price": "200.00",
+              "subtotal": "200.00",
+              "created_at": "2026-12-11T15:55:12.607228Z",
+              "updated_at": "2026-12-11T15:55:17.573717Z"
+            },
+            {
+              "id": 5,
+              "product": 6,
+              "product_name": "Persona MTO Shawl",
+              "product_slug": "persona-mto-shawl",
+              "product_image": "",
+              "stock_quantity": 0,
+              "production_days": 14,
+              "quantity": 1,
+              "unit_price": "120.00",
+              "subtotal": "120.00",
+              "created_at": "2026-12-11T15:55:14.372448Z",
+              "updated_at": "2026-12-11T15:55:14.372448Z"
+            }
+          ],
+          "total_price": "320.00",
+          "item_count": 2,
+          "updated_at": "2026-12-11T15:55:12.157249Z"
+        }
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "discount",
+      "step": "validate_PERSONA10",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "code": "PERSONA10",
+        "name": "Persona Ten",
+        "discount_type": "percent",
+        "value": "10.00",
+        "subtotal": "320.00",
+        "savings": "32.00",
+        "total": "288.00"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "create_order",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "status": "pending_payment",
+        "total_price": "288.00",
+        "amount_paid": "0.00",
+        "remaining_amount": "288.00",
+        "deposit_required": "144.00",
+        "has_minimum_deposit": false,
+        "is_fully_paid": false,
+        "shipping_address": "Persona Customer \u2014 Bole",
+        "notes": "Contact: persona.customer@example.com\nDiscount applied: PERSONA10",
+        "items": [
+          {
+            "id": 4,
+            "product": 5,
+            "product_name": "Persona Cardigan",
+            "unit_price": "180.00",
+            "quantity": 1,
+            "line_total": "180.00"
+          },
+          {
+            "id": 5,
+            "product": 6,
+            "product_name": "Persona MTO Shawl",
+            "unit_price": "108.00",
+            "quantity": 1,
+            "line_total": "108.00"
+          }
+        ],
+        "payment_proofs": [],
+        "assigned_expert": null,
+        "assigned_expert_name": null,
+        "assigned_at": null,
+        "queue_entered_at": null,
+        "production_days_base": null,
+        "production_days_override": null,
+        "effective_production_days": 14,
+        "estimated_ready_at": null,
+        "queue_position": null,
+        "estimated_days_remaining": null,
+        "estimated_completion_days": null,
+        "expert_started_at": null,
+        "expert_completed_at": null,
+        "production_status": "not_started",
+        "created_at": "2026-12-11T15:55:27.008119Z",
+        "updated_at": "2026-12-11T15:55:27.008119Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "order_pending_payment",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "stock_reserved_at_checkout",
+      "ok": true,
+      "status_code": null,
+      "detail": "before=10 after=9",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "stock_required_true_for_instock",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "mto_not_stock_taken",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "cart_cleared_after_order",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "deposit_below_floor_rejected",
+      "ok": true,
+      "status_code": 400,
+      "detail": "",
+      "payload": {
+        "amount": [
+          "Payment proof must be at least 144.00 to reach the 50% deposit (144.00)."
+        ]
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "upload_deposit_proof",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 4,
+        "order": 3,
+        "image": "/media/payment_proofs/dep.png",
+        "amount": "144.00",
+        "kind": "deposit",
+        "status": "pending",
+        "customer_note": "Paid via Telebirr \u00b7 Ref: PERSONA-DEP",
+        "admin_note": "",
+        "reviewed_at": null,
+        "created_at": "2026-12-11T15:55:30.753825Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "customer_note_mapped",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "second_pending_proof_while_submitted",
+      "ok": true,
+      "status_code": 201,
+      "detail": "allowed or rejected depending on pending coverage",
+      "payload": {
+        "data": "{'id': 5, 'order': 3, 'image': '/media/payment_proofs/dep2.png', 'amount': '1.00', 'kind': 'deposit', 'status': 'pending', 'customer_note': 'Top-up while pending', 'admin_note': '', 'reviewed_at': None, 'created_at': '2026-12-11T15:55:31.637143Z'}"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "messaging",
+      "step": "start_conversation",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "customer": 11,
+        "order": null,
+        "custom_order": null,
+        "subject": "Order #3",
+        "is_closed": false,
+        "messages": [
+          {
+            "id": 4,
+            "sender": 11,
+            "sender_email": "persona.customer@example.com",
+            "sender_role": "customer",
+            "body": "Please check my deposit.",
+            "is_read": false,
+            "created_at": "2026-12-11T15:55:32.156174Z"
+          }
+        ],
+        "unread_count": 0,
+        "created_at": "2026-12-11T15:55:32.046986Z",
+        "updated_at": "2026-12-11T15:55:32.265297Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "payment_review",
+      "step": "reject_proof",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 5,
+        "order": 3,
+        "image": "/media/payment_proofs/dep2.png",
+        "amount": "1.00",
+        "kind": "deposit",
+        "status": "rejected",
+        "customer_note": "Top-up while pending",
+        "admin_note": "Blurry screenshot",
+        "reviewed_at": "2026-12-11T15:55:33.347485Z",
+        "created_at": "2026-12-11T15:55:31.637143Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "payment_review",
+      "step": "approve_deposit",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 4,
+        "order": 3,
+        "image": "/media/payment_proofs/dep.png",
+        "amount": "144.00",
+        "kind": "deposit",
+        "status": "approved",
+        "customer_note": "Paid via Telebirr \u00b7 Ref: PERSONA-DEP",
+        "admin_note": "Matched",
+        "reviewed_at": "2026-12-11T15:55:34.729648Z",
+        "created_at": "2026-12-11T15:55:30.753825Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "order_after_deposit",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "status": "in_progress",
+        "total_price": "288.00",
+        "amount_paid": "144.00",
+        "remaining_amount": "144.00",
+        "deposit_required": "144.00",
+        "has_minimum_deposit": true,
+        "is_fully_paid": false,
+        "shipping_address": "Persona Customer \u2014 Bole",
+        "notes": "Contact: persona.customer@example.com\nDiscount applied: PERSONA10",
+        "items": [
+          {
+            "id": 4,
+            "product": 5,
+            "product_name": "Persona Cardigan",
+            "unit_price": "180.00",
+            "quantity": 1,
+            "line_total": "180.00"
+          },
+          {
+            "id": 5,
+            "product": 6,
+            "product_name": "Persona MTO Shawl",
+            "unit_price": "108.00",
+            "quantity": 1,
+            "line_total": "108.00"
+          }
+        ],
+        "payment_proofs": [
+          {
+            "id": 5,
+            "order": 3,
+            "image": "http://testserver/media/payment_proofs/dep2.png",
+            "amount": "1.00",
+            "kind": "deposit",
+            "status": "rejected",
+            "customer_note": "Top-up while pending",
+            "admin_note": "Blurry screenshot",
+            "reviewed_at": "2026-12-11T15:55:33.347485Z",
+            "created_at": "2026-12-11T15:55:31.637143Z"
+          },
+          {
+            "id": 4,
+            "order": 3,
+            "image": "http://testserver/media/payment_proofs/dep.png",
+            "amount": "144.00",
+            "kind": "deposit",
+            "status": "approved",
+            "customer_note": "Paid via Telebirr \u00b7 Ref: PERSONA-DEP",
+            "admin_note": "Matched",
+            "reviewed_at": "2026-12-11T15:55:34.729648Z",
+            "created_at": "2026-12-11T15:55:30.753825Z"
+          }
+        ],
+        "assigned_expert": null,
+        "assigned_expert_name": null,
+        "assigned_at": null,
+        "queue_entered_at": null,
+        "production_days_base": null,
+        "production_days_override": null,
+        "effective_production_days": 14,
+        "estimated_ready_at": null,
+        "queue_position": null,
+        "estimated_days_remaining": null,
+        "estimated_completion_days": null,
+        "expert_started_at": null,
+        "expert_completed_at": null,
+        "production_status": "not_started",
+        "created_at": "2026-12-11T15:55:27.008119Z",
+        "updated_at": "2026-12-11T15:55:34.837441Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "checkout_deposit",
+      "step": "has_minimum_deposit",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "admin",
+      "scenario": "admin_ops",
+      "step": "list_users",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "data": "[{'id': 16, 'email': 'persona.fresh@example.com', 'full_name': 'Fresh Persona', 'role': 'customer', 'profile_picture': None, 'is_active': True, 'date_joined': '2026-12-11T15:55:09.052058Z'}, {'id': 15, 'email': 'persona.sysadmin@example.com', 'full_name': 'Persona System Admin', 'role': 'system_admin', 'profile_picture': None, 'is_active': True, 'date_joined': '2026-12-11T15:55:05.144750Z'}, {'id': 14, 'email': 'persona.admin@example.com', 'full_name': 'Persona Admin', 'role': 'admin', 'profile_"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "admin_ops",
+      "step": "list_experts",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "data": "[{'id': 13, 'email': 'persona.expert2@example.com', 'full_name': 'Persona Expert Two', 'role': 'expert', 'profile_picture': None, 'is_active': True, 'date_joined': '2026-12-11T15:55:02.687334Z'}, {'id': 12, 'email': 'persona.expert@example.com', 'full_name': 'Persona Expert', 'role': 'expert', 'profile_picture': None, 'is_active': True, 'date_joined': '2026-12-11T15:55:01.080434Z'}]"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "admin_ops",
+      "step": "analytics_monthly",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "range": "monthly",
+        "start": "2026-11-11T15:55:36.592060+00:00",
+        "end": "2026-12-11T15:55:36.592060+00:00",
+        "totals": {
+          "orders": 1,
+          "completed_orders": 0,
+          "revenue": "0.00",
+          "pending_custom_orders": 0
+        },
+        "timeseries": [
+          {
+            "bucket": "2026-12-01T00:00:00+00:00",
+            "orders": 1,
+            "revenue": "144.00"
+          }
+        ],
+        "popular_products": [
+          {
+            "id": 6,
+            "name": "Persona MTO Shawl",
+            "slug": "persona-mto-shawl",
+            "sold_count": 0,
+            "price": "120.00"
+          },
+          {
+            "id": 5,
+            "name": "Persona Cardigan",
+            "slug": "persona-cardigan",
+            "sold_count": 0,
+            "price": "200.00"
+          }
+        ]
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "messaging",
+      "step": "admin_reply",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 5,
+        "sender": 14,
+        "sender_email": "persona.admin@example.com",
+        "sender_role": "admin",
+        "body": "Deposit verified \u2014 assigning expert.",
+        "is_read": false,
+        "created_at": "2026-12-11T15:55:37.412596Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "auth_gates",
+      "step": "customer_blocked_from_analytics",
+      "ok": true,
+      "status_code": 403,
+      "detail": "",
+      "payload": {
+        "detail": "Only admin users can perform this action."
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "auth_gates",
+      "step": "customer_blocked_from_expert_jobs",
+      "ok": true,
+      "status_code": 403,
+      "detail": "",
+      "payload": {
+        "detail": "Only expert or admin users can perform this action."
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "assign_queue",
+      "step": "assign_expert",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "status": "in_progress",
+        "total_price": "288.00",
+        "amount_paid": "144.00",
+        "remaining_amount": "144.00",
+        "deposit_required": "144.00",
+        "has_minimum_deposit": true,
+        "is_fully_paid": false,
+        "shipping_address": "Persona Customer \u2014 Bole",
+        "notes": "Contact: persona.customer@example.com\nDiscount applied: PERSONA10",
+        "items": [
+          {
+            "id": 4,
+            "product": 5,
+            "product_name": "Persona Cardigan",
+            "unit_price": "180.00",
+            "quantity": 1,
+            "line_total": "180.00"
+          },
+          {
+            "id": 5,
+            "product": 6,
+            "product_name": "Persona MTO Shawl",
+            "unit_price": "108.00",
+            "quantity": 1,
+            "line_total": "108.00"
+          }
+        ],
+        "payment_proofs": [
+          {
+            "id": 5,
+            "order": 3,
+            "image": "/media/payment_proofs/dep2.png",
+            "amount": "1.00",
+            "kind": "deposit",
+            "status": "rejected",
+            "customer_note": "Top-up while pending",
+            "admin_note": "Blurry screenshot",
+            "reviewed_at": "2026-12-11T15:55:33.347485Z",
+            "created_at": "2026-12-11T15:55:31.637143Z"
+          },
+          {
+            "id": 4,
+            "order": 3,
+            "image": "/media/payment_proofs/dep.png",
+            "amount": "144.00",
+            "kind": "deposit",
+            "status": "approved",
+            "customer_note": "Paid via Telebirr \u00b7 Ref: PERSONA-DEP",
+            "admin_note": "Matched",
+            "reviewed_at": "2026-12-11T15:55:34.729648Z",
+            "created_at": "2026-12-11T15:55:30.753825Z"
+          }
+        ],
+        "assigned_expert": 12,
+        "assigned_expert_name": "Persona Expert",
+        "assigned_at": "2026-12-11T15:55:38.137298Z",
+        "queue_entered_at": "2026-12-11T15:55:38.706999Z",
+        "production_days_base": 14,
+        "production_days_override": null,
+        "effective_production_days": 14,
+        "estimated_ready_at": "2026-12-25",
+        "queue_position": 1,
+        "estimated_days_remaining": 14,
+        "estimated_completion_days": 14,
+        "expert_started_at": null,
+        "expert_completed_at": null,
+        "production_status": "not_started",
+        "created_at": "2026-12-11T15:55:27.008119Z",
+        "updated_at": "2026-12-11T15:55:39.263687Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "assign_queue",
+      "step": "queue_entered",
+      "ok": true,
+      "status_code": null,
+      "detail": "{'id': 3, 'status': 'in_progress', 'total_price': '288.00', 'amount_paid': '144.00', 'remaining_amount': '144.00', 'deposit_required': '144.00', 'has_minimum_deposit': True, 'is_fully_paid': False, 'shipping_address': 'Persona Customer \u2014 Bole', 'notes': 'Contact: persona.customer@example.com\\nDiscount applied: PERSONA10', 'items': [{'id': 4, 'product': 5, 'product_name': 'Persona Cardigan', 'unit_",
+      "payload": {}
+    },
+    {
+      "persona": "admin",
+      "scenario": "assign_queue",
+      "step": "experts_workload",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "data": "[{'expert_id': 12, 'expert_name': 'Persona Expert', 'expert_email': 'persona.expert@example.com', 'open_jobs': 1, 'projected_clear_date': '2026-12-25', 'total_production_days': 14}, {'expert_id': 13, 'expert_name': 'Persona Expert Two', 'expert_email': 'persona.expert2@example.com', 'open_jobs': 0, 'projected_clear_date': None, 'total_production_days': 0}]"
+      }
+    },
+    {
+      "persona": "expert",
+      "scenario": "desk_permissions",
+      "step": "other_expert_cannot_start",
+      "ok": true,
+      "status_code": 403,
+      "detail": "",
+      "payload": {
+        "detail": "This job is not assigned to you."
+      }
+    },
+    {
+      "persona": "expert",
+      "scenario": "desk",
+      "step": "list_jobs",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "data": "[{'id': 3, 'status': 'in_progress', 'total_price': '288.00', 'amount_paid': '144.00', 'remaining_amount': '144.00', 'deposit_required': '144.00', 'has_minimum_deposit': True, 'is_fully_paid': False, 'shipping_address': 'Persona Customer \u2014 Bole', 'notes': 'Contact: persona.customer@example.com\\nDiscount applied: PERSONA10', 'items': [{'id': 4, 'product': 5, 'product_name': 'Persona Cardigan', 'unit_price': '180.00', 'quantity': 1, 'line_total': '180.00'}, {'id': 5, 'product': 6, 'product_name': '"
+      }
+    },
+    {
+      "persona": "expert",
+      "scenario": "desk",
+      "step": "sees_assigned_job",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "expert",
+      "scenario": "desk",
+      "step": "start_job",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "status": "in_progress",
+        "total_price": "288.00",
+        "amount_paid": "144.00",
+        "remaining_amount": "144.00",
+        "deposit_required": "144.00",
+        "has_minimum_deposit": true,
+        "is_fully_paid": false,
+        "shipping_address": "Persona Customer \u2014 Bole",
+        "notes": "Contact: persona.customer@example.com\nDiscount applied: PERSONA10",
+        "items": [
+          {
+            "id": 4,
+            "product": 5,
+            "product_name": "Persona Cardigan",
+            "unit_price": "180.00",
+            "quantity": 1,
+            "line_total": "180.00"
+          },
+          {
+            "id": 5,
+            "product": 6,
+            "product_name": "Persona MTO Shawl",
+            "unit_price": "108.00",
+            "quantity": 1,
+            "line_total": "108.00"
+          }
+        ],
+        "payment_proofs": [
+          {
+            "id": 5,
+            "order": 3,
+            "image": "/media/payment_proofs/dep2.png",
+            "amount": "1.00",
+            "kind": "deposit",
+            "status": "rejected",
+            "customer_note": "Top-up while pending",
+            "admin_note": "Blurry screenshot",
+            "reviewed_at": "2026-12-11T15:55:33.347485Z",
+            "created_at": "2026-12-11T15:55:31.637143Z"
+          },
+          {
+            "id": 4,
+            "order": 3,
+            "image": "/media/payment_proofs/dep.png",
+            "amount": "144.00",
+            "kind": "deposit",
+            "status": "approved",
+            "customer_note": "Paid via Telebirr \u00b7 Ref: PERSONA-DEP",
+            "admin_note": "Matched",
+            "reviewed_at": "2026-12-11T15:55:34.729648Z",
+            "created_at": "2026-12-11T15:55:30.753825Z"
+          }
+        ],
+        "assigned_expert": 12,
+        "assigned_expert_name": "Persona Expert",
+        "assigned_at": "2026-12-11T15:55:38.137298Z",
+        "queue_entered_at": "2026-12-11T15:55:38.706999Z",
+        "production_days_base": 14,
+        "production_days_override": 7,
+        "effective_production_days": 7,
+        "estimated_ready_at": "2026-12-18",
+        "queue_position": 1,
+        "estimated_days_remaining": 7,
+        "estimated_completion_days": 7,
+        "expert_started_at": "2026-12-11T15:55:41.239704Z",
+        "expert_completed_at": null,
+        "production_status": "in_progress",
+        "created_at": "2026-12-11T15:55:27.008119Z",
+        "updated_at": "2026-12-11T15:55:42.186666Z"
+      }
+    },
+    {
+      "persona": "expert",
+      "scenario": "desk",
+      "step": "in_progress_status",
+      "ok": true,
+      "status_code": null,
+      "detail": "{'id': 3, 'status': 'in_progress', 'total_price': '288.00', 'amount_paid': '144.00', 'remaining_amount': '144.00', 'deposit_required': '144.00', 'has_minimum_deposit': True, 'is_fully_paid': False, 'shipping_address': 'Persona Customer \u2014 Bole', 'notes': 'Contact: persona.customer@example.com\\nDiscount applied: PERSONA10', 'items': [{'id': 4, 'product': 5, 'product_name': 'Persona Cardigan', 'unit_",
+      "payload": {}
+    },
+    {
+      "persona": "expert",
+      "scenario": "desk",
+      "step": "update_days_preserves_start",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "status": "in_progress",
+        "total_price": "288.00",
+        "amount_paid": "144.00",
+        "remaining_amount": "144.00",
+        "deposit_required": "144.00",
+        "has_minimum_deposit": true,
+        "is_fully_paid": false,
+        "shipping_address": "Persona Customer \u2014 Bole",
+        "notes": "Contact: persona.customer@example.com\nDiscount applied: PERSONA10",
+        "items": [
+          {
+            "id": 4,
+            "product": 5,
+            "product_name": "Persona Cardigan",
+            "unit_price": "180.00",
+            "quantity": 1,
+            "line_total": "180.00"
+          },
+          {
+            "id": 5,
+            "product": 6,
+            "product_name": "Persona MTO Shawl",
+            "unit_price": "108.00",
+            "quantity": 1,
+            "line_total": "108.00"
+          }
+        ],
+        "payment_proofs": [
+          {
+            "id": 5,
+            "order": 3,
+            "image": "/media/payment_proofs/dep2.png",
+            "amount": "1.00",
+            "kind": "deposit",
+            "status": "rejected",
+            "customer_note": "Top-up while pending",
+            "admin_note": "Blurry screenshot",
+            "reviewed_at": "2026-12-11T15:55:33.347485Z",
+            "created_at": "2026-12-11T15:55:31.637143Z"
+          },
+          {
+            "id": 4,
+            "order": 3,
+            "image": "/media/payment_proofs/dep.png",
+            "amount": "144.00",
+            "kind": "deposit",
+            "status": "approved",
+            "customer_note": "Paid via Telebirr \u00b7 Ref: PERSONA-DEP",
+            "admin_note": "Matched",
+            "reviewed_at": "2026-12-11T15:55:34.729648Z",
+            "created_at": "2026-12-11T15:55:30.753825Z"
+          }
+        ],
+        "assigned_expert": 12,
+        "assigned_expert_name": "Persona Expert",
+        "assigned_at": "2026-12-11T15:55:38.137298Z",
+        "queue_entered_at": "2026-12-11T15:55:38.706999Z",
+        "production_days_base": 14,
+        "production_days_override": 9,
+        "effective_production_days": 9,
+        "estimated_ready_at": "2026-12-20",
+        "queue_position": 1,
+        "estimated_days_remaining": 9,
+        "estimated_completion_days": 9,
+        "expert_started_at": "2026-12-11T15:55:41.239704Z",
+        "expert_completed_at": null,
+        "production_status": "in_progress",
+        "created_at": "2026-12-11T15:55:27.008119Z",
+        "updated_at": "2026-12-11T15:55:44.368664Z"
+      }
+    },
+    {
+      "persona": "expert",
+      "scenario": "desk",
+      "step": "start_clock_unchanged",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "expert",
+      "scenario": "desk",
+      "step": "complete_job",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "status": "delivered",
+        "total_price": "288.00",
+        "amount_paid": "144.00",
+        "remaining_amount": "144.00",
+        "deposit_required": "144.00",
+        "has_minimum_deposit": true,
+        "is_fully_paid": false,
+        "shipping_address": "Persona Customer \u2014 Bole",
+        "notes": "Contact: persona.customer@example.com\nDiscount applied: PERSONA10",
+        "items": [
+          {
+            "id": 4,
+            "product": 5,
+            "product_name": "Persona Cardigan",
+            "unit_price": "180.00",
+            "quantity": 1,
+            "line_total": "180.00"
+          },
+          {
+            "id": 5,
+            "product": 6,
+            "product_name": "Persona MTO Shawl",
+            "unit_price": "108.00",
+            "quantity": 1,
+            "line_total": "108.00"
+          }
+        ],
+        "payment_proofs": [
+          {
+            "id": 5,
+            "order": 3,
+            "image": "/media/payment_proofs/dep2.png",
+            "amount": "1.00",
+            "kind": "deposit",
+            "status": "rejected",
+            "customer_note": "Top-up while pending",
+            "admin_note": "Blurry screenshot",
+            "reviewed_at": "2026-12-11T15:55:33.347485Z",
+            "created_at": "2026-12-11T15:55:31.637143Z"
+          },
+          {
+            "id": 4,
+            "order": 3,
+            "image": "/media/payment_proofs/dep.png",
+            "amount": "144.00",
+            "kind": "deposit",
+            "status": "approved",
+            "customer_note": "Paid via Telebirr \u00b7 Ref: PERSONA-DEP",
+            "admin_note": "Matched",
+            "reviewed_at": "2026-12-11T15:55:34.729648Z",
+            "created_at": "2026-12-11T15:55:30.753825Z"
+          }
+        ],
+        "assigned_expert": 12,
+        "assigned_expert_name": "Persona Expert",
+        "assigned_at": "2026-12-11T15:55:38.137298Z",
+        "queue_entered_at": null,
+        "production_days_base": 14,
+        "production_days_override": 9,
+        "effective_production_days": 9,
+        "estimated_ready_at": null,
+        "queue_position": null,
+        "estimated_days_remaining": null,
+        "estimated_completion_days": 9,
+        "expert_started_at": "2026-12-11T15:55:41.239704Z",
+        "expert_completed_at": "2026-12-11T15:55:45.496999Z",
+        "production_status": "completed",
+        "created_at": "2026-12-11T15:55:27.008119Z",
+        "updated_at": "2026-12-11T15:55:45.865504Z"
+      }
+    },
+    {
+      "persona": "expert",
+      "scenario": "desk",
+      "step": "delivered_after_complete",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "remaining_pay",
+      "step": "upload_balance",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 6,
+        "order": 3,
+        "image": "/media/payment_proofs/bal.png",
+        "amount": "144.00",
+        "kind": "remaining",
+        "status": "pending",
+        "customer_note": "Paid via CBE \u00b7 Ref: PERSONA-BAL",
+        "admin_note": "",
+        "reviewed_at": null,
+        "created_at": "2026-12-11T15:55:47.272255Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "remaining_pay",
+      "step": "approve_balance",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 6,
+        "order": 3,
+        "image": "/media/payment_proofs/bal.png",
+        "amount": "144.00",
+        "kind": "remaining",
+        "status": "approved",
+        "customer_note": "Paid via CBE \u00b7 Ref: PERSONA-BAL",
+        "admin_note": "",
+        "reviewed_at": "2026-12-11T15:55:48.157646Z",
+        "created_at": "2026-12-11T15:55:47.272255Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "remaining_pay",
+      "step": "final_order",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "status": "completed",
+        "total_price": "288.00",
+        "amount_paid": "288.00",
+        "remaining_amount": "0.00",
+        "deposit_required": "144.00",
+        "has_minimum_deposit": true,
+        "is_fully_paid": true,
+        "shipping_address": "Persona Customer \u2014 Bole",
+        "notes": "Contact: persona.customer@example.com\nDiscount applied: PERSONA10",
+        "items": [
+          {
+            "id": 4,
+            "product": 5,
+            "product_name": "Persona Cardigan",
+            "unit_price": "180.00",
+            "quantity": 1,
+            "line_total": "180.00"
+          },
+          {
+            "id": 5,
+            "product": 6,
+            "product_name": "Persona MTO Shawl",
+            "unit_price": "108.00",
+            "quantity": 1,
+            "line_total": "108.00"
+          }
+        ],
+        "payment_proofs": [
+          {
+            "id": 6,
+            "order": 3,
+            "image": "http://testserver/media/payment_proofs/bal.png",
+            "amount": "144.00",
+            "kind": "remaining",
+            "status": "approved",
+            "customer_note": "Paid via CBE \u00b7 Ref: PERSONA-BAL",
+            "admin_note": "",
+            "reviewed_at": "2026-12-11T15:55:48.157646Z",
+            "created_at": "2026-12-11T15:55:47.272255Z"
+          },
+          {
+            "id": 5,
+            "order": 3,
+            "image": "http://testserver/media/payment_proofs/dep2.png",
+            "amount": "1.00",
+            "kind": "deposit",
+            "status": "rejected",
+            "customer_note": "Top-up while pending",
+            "admin_note": "Blurry screenshot",
+            "reviewed_at": "2026-12-11T15:55:33.347485Z",
+            "created_at": "2026-12-11T15:55:31.637143Z"
+          },
+          {
+            "id": 4,
+            "order": 3,
+            "image": "http://testserver/media/payment_proofs/dep.png",
+            "amount": "144.00",
+            "kind": "deposit",
+            "status": "approved",
+            "customer_note": "Paid via Telebirr \u00b7 Ref: PERSONA-DEP",
+            "admin_note": "Matched",
+            "reviewed_at": "2026-12-11T15:55:34.729648Z",
+            "created_at": "2026-12-11T15:55:30.753825Z"
+          }
+        ],
+        "assigned_expert": 12,
+        "assigned_expert_name": "Persona Expert",
+        "assigned_at": "2026-12-11T15:55:38.137298Z",
+        "queue_entered_at": null,
+        "production_days_base": 14,
+        "production_days_override": 9,
+        "effective_production_days": 9,
+        "estimated_ready_at": null,
+        "queue_position": null,
+        "estimated_days_remaining": null,
+        "estimated_completion_days": 9,
+        "expert_started_at": "2026-12-11T15:55:41.239704Z",
+        "expert_completed_at": "2026-12-11T15:55:45.496999Z",
+        "production_status": "completed",
+        "created_at": "2026-12-11T15:55:27.008119Z",
+        "updated_at": "2026-12-11T15:55:48.273577Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "remaining_pay",
+      "step": "order_completed",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "reviews",
+      "step": "create_review",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 2,
+        "product": 5,
+        "product_name": "Persona Cardigan",
+        "order": 3,
+        "user_email": "persona.customer@example.com",
+        "rating": 5,
+        "comment": "Excellent craft.",
+        "is_approved": false,
+        "is_flagged": false,
+        "created_at": "2026-12-11T15:55:50.617325Z",
+        "updated_at": "2026-12-11T15:55:50.617411Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "reviews",
+      "step": "approve_review",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 2,
+        "product": 5,
+        "product_name": "Persona Cardigan",
+        "order": 3,
+        "user_email": "persona.customer@example.com",
+        "rating": 5,
+        "comment": "Excellent craft.",
+        "is_approved": true,
+        "is_flagged": false,
+        "created_at": "2026-12-11T15:55:50.617325Z",
+        "updated_at": "2026-12-11T15:55:50.846937Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "notifications",
+      "step": "list",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "data": "[{'id': 24, 'event': 'payment_verified', 'title': 'Payment verified', 'body': 'Payment for order #3 was verified.', 'payload': {'status': 'delivered', 'order_id': 3}, 'is_read': False, 'created_at': '2026-12-11T15:55:49.507109Z'}, {'id': 23, 'event': 'payment_proof_uploaded', 'title': 'Payment proof uploaded', 'body': 'Payment proof received for order #3.', 'payload': {'status': 'delivered', 'order_id': 3}, 'is_read': False, 'created_at': '2026-12-11T15:55:47.507329Z'}, {'id': 22, 'event': 'new_"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "notifications",
+      "step": "telegram_link",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "link_token": "g6LN2aK8M7rTn32f7GjJMPKs5JfACmal",
+        "telegram_chat_id": "",
+        "is_active": false,
+        "linked_at": null,
+        "bot_username": "KakuCraftBot",
+        "deep_link": "https://t.me/KakuCraftBot?start=g6LN2aK8M7rTn32f7GjJMPKs5JfACmal"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "cancel_restores_stock",
+      "step": "create_order_for_cancel",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 4,
+        "status": "pending_payment",
+        "total_price": "200.00",
+        "amount_paid": "0.00",
+        "remaining_amount": "200.00",
+        "deposit_required": "100.00",
+        "has_minimum_deposit": false,
+        "is_fully_paid": false,
+        "shipping_address": "Cancel lane",
+        "notes": "",
+        "items": [
+          {
+            "id": 6,
+            "product": 5,
+            "product_name": "Persona Cardigan",
+            "unit_price": "200.00",
+            "quantity": 1,
+            "line_total": "200.00"
+          }
+        ],
+        "payment_proofs": [],
+        "assigned_expert": null,
+        "assigned_expert_name": null,
+        "assigned_at": null,
+        "queue_entered_at": null,
+        "production_days_base": null,
+        "production_days_override": null,
+        "effective_production_days": 14,
+        "estimated_ready_at": null,
+        "queue_position": null,
+        "estimated_days_remaining": null,
+        "estimated_completion_days": null,
+        "expert_started_at": null,
+        "expert_completed_at": null,
+        "production_status": "not_started",
+        "created_at": "2026-12-11T15:55:54.259992Z",
+        "updated_at": "2026-12-11T15:55:54.259992Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "cancel_restores_stock",
+      "step": "reserved_on_create",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "admin",
+      "scenario": "cancel_restores_stock",
+      "step": "cancel_order",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 4,
+        "status": "cancelled",
+        "total_price": "200.00",
+        "amount_paid": "0.00",
+        "remaining_amount": "200.00",
+        "deposit_required": "100.00",
+        "has_minimum_deposit": false,
+        "is_fully_paid": false,
+        "shipping_address": "Cancel lane",
+        "notes": "",
+        "items": [
+          {
+            "id": 6,
+            "product": 5,
+            "product_name": "Persona Cardigan",
+            "unit_price": "200.00",
+            "quantity": 1,
+            "line_total": "200.00"
+          }
+        ],
+        "payment_proofs": [],
+        "assigned_expert": null,
+        "assigned_expert_name": null,
+        "assigned_at": null,
+        "queue_entered_at": null,
+        "production_days_base": null,
+        "production_days_override": null,
+        "effective_production_days": 14,
+        "estimated_ready_at": null,
+        "queue_position": null,
+        "estimated_days_remaining": null,
+        "estimated_completion_days": null,
+        "expert_started_at": null,
+        "expert_completed_at": null,
+        "production_status": "not_started",
+        "created_at": "2026-12-11T15:55:54.259992Z",
+        "updated_at": "2026-12-11T15:55:57.682098Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "cancel_restores_stock",
+      "step": "stock_restored",
+      "ok": true,
+      "status_code": null,
+      "detail": "expected 9 got 9",
+      "payload": {}
+    },
+    {
+      "persona": "customer",
+      "scenario": "assign_before_deposit",
+      "step": "create_unpaid_order",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 5,
+        "status": "pending_payment",
+        "total_price": "120.00",
+        "amount_paid": "0.00",
+        "remaining_amount": "120.00",
+        "deposit_required": "60.00",
+        "has_minimum_deposit": false,
+        "is_fully_paid": false,
+        "shipping_address": "Wait deposit",
+        "notes": "",
+        "items": [
+          {
+            "id": 7,
+            "product": 6,
+            "product_name": "Persona MTO Shawl",
+            "unit_price": "120.00",
+            "quantity": 1,
+            "line_total": "120.00"
+          }
+        ],
+        "payment_proofs": [],
+        "assigned_expert": null,
+        "assigned_expert_name": null,
+        "assigned_at": null,
+        "queue_entered_at": null,
+        "production_days_base": null,
+        "production_days_override": null,
+        "effective_production_days": 14,
+        "estimated_ready_at": null,
+        "queue_position": null,
+        "estimated_days_remaining": null,
+        "estimated_completion_days": null,
+        "expert_started_at": null,
+        "expert_completed_at": null,
+        "production_status": "not_started",
+        "created_at": "2026-12-11T15:56:02.477212Z",
+        "updated_at": "2026-12-11T15:56:02.477212Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "assign_before_deposit",
+      "step": "assign_before_deposit",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 5,
+        "status": "pending_payment",
+        "total_price": "120.00",
+        "amount_paid": "0.00",
+        "remaining_amount": "120.00",
+        "deposit_required": "60.00",
+        "has_minimum_deposit": false,
+        "is_fully_paid": false,
+        "shipping_address": "Wait deposit",
+        "notes": "",
+        "items": [
+          {
+            "id": 7,
+            "product": 6,
+            "product_name": "Persona MTO Shawl",
+            "unit_price": "120.00",
+            "quantity": 1,
+            "line_total": "120.00"
+          }
+        ],
+        "payment_proofs": [],
+        "assigned_expert": 12,
+        "assigned_expert_name": "Persona Expert",
+        "assigned_at": "2026-12-11T15:56:03.882755Z",
+        "queue_entered_at": null,
+        "production_days_base": null,
+        "production_days_override": null,
+        "effective_production_days": 14,
+        "estimated_ready_at": null,
+        "queue_position": null,
+        "estimated_days_remaining": null,
+        "estimated_completion_days": null,
+        "expert_started_at": null,
+        "expert_completed_at": null,
+        "production_status": "not_started",
+        "created_at": "2026-12-11T15:56:02.477212Z",
+        "updated_at": "2026-12-11T15:56:03.882755Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "assign_before_deposit",
+      "step": "not_in_queue_yet",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "expert",
+      "scenario": "assign_before_deposit",
+      "step": "cannot_start_unpaid",
+      "ok": true,
+      "status_code": 400,
+      "detail": "",
+      "payload": {
+        "amount_paid": "At least 50% deposit must be paid before production."
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "custom_order",
+      "step": "create_custom",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 2,
+        "customer_id": 11,
+        "customer_email": "persona.customer@example.com",
+        "customer_name": "Persona Customer Updated",
+        "reference_image": "/media/custom_orders/ref.png",
+        "description": "Custom terracotta balloon sleeve",
+        "quoted_price": null,
+        "amount_paid": "0.00",
+        "remaining_amount": null,
+        "deposit_required": null,
+        "has_minimum_deposit": false,
+        "status": "pending_review",
+        "admin_note": "",
+        "customer_confirmed": false,
+        "payment_proofs": [],
+        "created_at": "2026-12-11T15:56:05.498309Z",
+        "updated_at": "2026-12-11T15:56:05.498309Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "custom_order",
+      "step": "custom_has_id",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "admin",
+      "scenario": "custom_order",
+      "step": "reject_custom",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 2,
+        "customer_id": 11,
+        "customer_email": "persona.customer@example.com",
+        "customer_name": "Persona Customer Updated",
+        "reference_image": "/media/custom_orders/ref.png",
+        "description": "Custom terracotta balloon sleeve",
+        "quoted_price": null,
+        "amount_paid": "0.00",
+        "remaining_amount": null,
+        "deposit_required": null,
+        "has_minimum_deposit": false,
+        "status": "rejected",
+        "admin_note": "Not feasible",
+        "customer_confirmed": false,
+        "payment_proofs": [],
+        "created_at": "2026-12-11T15:56:05.498309Z",
+        "updated_at": "2026-12-11T15:56:06.567049Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "custom_order",
+      "step": "create_custom_2",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "customer_id": 11,
+        "customer_email": "persona.customer@example.com",
+        "customer_name": "Persona Customer Updated",
+        "reference_image": "/media/custom_orders/ref2.png",
+        "description": "Custom olive cardigan with pockets",
+        "quoted_price": null,
+        "amount_paid": "0.00",
+        "remaining_amount": null,
+        "deposit_required": null,
+        "has_minimum_deposit": false,
+        "status": "pending_review",
+        "admin_note": "",
+        "customer_confirmed": false,
+        "payment_proofs": [],
+        "created_at": "2026-12-11T15:56:07.040026Z",
+        "updated_at": "2026-12-11T15:56:07.040026Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "custom_order",
+      "step": "approve_quote",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "customer_id": 11,
+        "customer_email": "persona.customer@example.com",
+        "customer_name": "Persona Customer Updated",
+        "reference_image": "/media/custom_orders/ref2.png",
+        "description": "Custom olive cardigan with pockets",
+        "quoted_price": "500.00",
+        "amount_paid": "0.00",
+        "remaining_amount": "500.00",
+        "deposit_required": "250.00",
+        "has_minimum_deposit": false,
+        "status": "approved",
+        "admin_note": "OK",
+        "customer_confirmed": false,
+        "payment_proofs": [],
+        "created_at": "2026-12-11T15:56:07.040026Z",
+        "updated_at": "2026-12-11T15:56:08.152061Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "custom_order",
+      "step": "confirm_quote",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "customer_id": 11,
+        "customer_email": "persona.customer@example.com",
+        "customer_name": "Persona Customer Updated",
+        "reference_image": "/media/custom_orders/ref2.png",
+        "description": "Custom olive cardigan with pockets",
+        "quoted_price": "500.00",
+        "amount_paid": "0.00",
+        "remaining_amount": "500.00",
+        "deposit_required": "250.00",
+        "has_minimum_deposit": false,
+        "status": "awaiting_payment",
+        "admin_note": "OK",
+        "customer_confirmed": true,
+        "payment_proofs": [],
+        "created_at": "2026-12-11T15:56:07.040026Z",
+        "updated_at": "2026-12-11T15:56:08.772427Z"
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "custom_order",
+      "step": "custom_deposit_upload",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "custom_order": 3,
+        "image": "/media/custom_payment_proofs/cdep.png",
+        "amount": "250.00",
+        "status": "pending",
+        "customer_note": "Paid via Telebirr \u00b7 Ref: CUSTOM-P",
+        "admin_note": "",
+        "reviewed_at": null,
+        "created_at": "2026-12-11T15:56:09.572330Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "custom_order",
+      "step": "custom_deposit_approve",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "customer_id": 11,
+        "customer_email": "persona.customer@example.com",
+        "customer_name": "Persona Customer Updated",
+        "reference_image": "/media/custom_orders/ref2.png",
+        "description": "Custom olive cardigan with pockets",
+        "quoted_price": "500.00",
+        "amount_paid": "250.00",
+        "remaining_amount": "250.00",
+        "deposit_required": "250.00",
+        "has_minimum_deposit": true,
+        "status": "in_progress",
+        "admin_note": "OK",
+        "customer_confirmed": true,
+        "payment_proofs": [
+          {
+            "id": 3,
+            "custom_order": 3,
+            "image": "/media/custom_payment_proofs/cdep.png",
+            "amount": "250.00",
+            "status": "approved",
+            "customer_note": "Paid via Telebirr \u00b7 Ref: CUSTOM-P",
+            "admin_note": "",
+            "reviewed_at": null,
+            "created_at": "2026-12-11T15:56:09.572330Z"
+          }
+        ],
+        "created_at": "2026-12-11T15:56:07.040026Z",
+        "updated_at": "2026-12-11T15:56:10.527351Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "custom_order",
+      "step": "custom_in_progress_after_deposit",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "admin",
+      "scenario": "custom_order",
+      "step": "complete_without_full_pay_blocked",
+      "ok": true,
+      "status_code": 400,
+      "detail": "",
+      "payload": {
+        "amount_paid": "Custom order must be fully paid before completion."
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "custom_order",
+      "step": "custom_balance_upload",
+      "ok": true,
+      "status_code": 201,
+      "detail": "",
+      "payload": {
+        "id": 4,
+        "custom_order": 3,
+        "image": "/media/custom_payment_proofs/cbal.png",
+        "amount": "250.00",
+        "status": "pending",
+        "customer_note": "Paid via CBE \u00b7 Ref: CUSTOM-BAL",
+        "admin_note": "",
+        "reviewed_at": null,
+        "created_at": "2026-12-11T15:56:11.741180Z"
+      }
+    },
+    {
+      "persona": "admin",
+      "scenario": "custom_order",
+      "step": "custom_completed",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "id": 3,
+        "customer_id": 11,
+        "customer_email": "persona.customer@example.com",
+        "customer_name": "Persona Customer Updated",
+        "reference_image": "/media/custom_orders/ref2.png",
+        "description": "Custom olive cardigan with pockets",
+        "quoted_price": "500.00",
+        "amount_paid": "500.00",
+        "remaining_amount": "0.00",
+        "deposit_required": "250.00",
+        "has_minimum_deposit": true,
+        "status": "completed",
+        "admin_note": "OK",
+        "customer_confirmed": true,
+        "payment_proofs": [
+          {
+            "id": 4,
+            "custom_order": 3,
+            "image": "/media/custom_payment_proofs/cbal.png",
+            "amount": "250.00",
+            "status": "approved",
+            "customer_note": "Paid via CBE \u00b7 Ref: CUSTOM-BAL",
+            "admin_note": "",
+            "reviewed_at": null,
+            "created_at": "2026-12-11T15:56:11.741180Z"
+          },
+          {
+            "id": 3,
+            "custom_order": 3,
+            "image": "/media/custom_payment_proofs/cdep.png",
+            "amount": "250.00",
+            "status": "approved",
+            "customer_note": "Paid via Telebirr \u00b7 Ref: CUSTOM-P",
+            "admin_note": "",
+            "reviewed_at": null,
+            "created_at": "2026-12-11T15:56:09.572330Z"
+          }
+        ],
+        "created_at": "2026-12-11T15:56:07.040026Z",
+        "updated_at": "2026-12-11T15:56:13.324390Z"
+      }
+    },
+    {
+      "persona": "system_admin",
+      "scenario": "impersonation",
+      "step": "cannot_impersonate_admin",
+      "ok": true,
+      "status_code": 403,
+      "detail": "",
+      "payload": {
+        "detail": "You cannot impersonate privileged admin accounts."
+      }
+    },
+    {
+      "persona": "system_admin",
+      "scenario": "impersonation",
+      "step": "impersonate_customer",
+      "ok": true,
+      "status_code": 200,
+      "detail": "",
+      "payload": {
+        "impersonating": {
+          "id": 11,
+          "email": "persona.customer@example.com",
+          "full_name": "Persona Customer Updated",
+          "role": "customer",
+          "profile_picture": null,
+          "date_joined": "2026-12-11T15:54:59.497024Z"
+        },
+        "impersonator_id": 15,
+        "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzA5MDk3NCwiaWF0IjoxNzk3MDA0NTc0LCJqdGkiOiJmYjU0ODQzZTExYjA0MDQ5OTY5MmU3OWEyOTc3YTVlYiIsInVzZXJfaWQiOiIxMSIsImltcGVyc29uYXRvcl9pZCI6MTV9.pnHuZtBbfOLAkxyNXTS0c5upK1mUPrHuLXohwNcm2yg",
+        "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzk3MDA4MTc0LCJpYXQiOjE3OTcwMDQ1NzQsImp0aSI6ImU1ZGJlNzZkYzg5OTQ1MjI4ZjAzM2Y3OTk5MjUyMGRiIiwidXNlcl9pZCI6IjExIiwiaW1wZXJzb25hdG9yX2lkIjoxNX0.d6R0fZHttcYyNlnQXukAqHgW0-hjXOfT7sLQUSU2lKM"
+      }
+    },
+    {
+      "persona": "system_admin",
+      "scenario": "impersonation",
+      "step": "impersonate_returns_tokens",
+      "ok": true,
+      "status_code": null,
+      "detail": "",
+      "payload": {}
+    },
+    {
+      "persona": "admin",
+      "scenario": "discount_guards",
+      "step": "100pct_requires_max_uses",
+      "ok": true,
+      "status_code": null,
+      "detail": "{'max_uses': [ErrorDetail(string='100% discount codes require a max_uses cap.', code='invalid')]}",
+      "payload": {}
+    },
+    {
+      "persona": "expert",
+      "scenario": "auth_gates",
+      "step": "expert_blocked_from_analytics",
+      "ok": true,
+      "status_code": 403,
+      "detail": "",
+      "payload": {
+        "detail": "Only admin users can perform this action."
+      }
+    },
+    {
+      "persona": "customer",
+      "scenario": "password",
+      "step": "change_password_same_value",
+      "ok": true,
+      "status_code": 200,
+      "detail": "{'detail': 'Password updated successfully.'}",
+      "payload": {}
+    }
+  ]
+}
