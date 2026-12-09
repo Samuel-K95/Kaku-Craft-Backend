@@ -160,3 +160,14 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         data = super().validate(attrs)
         data["user"] = UserSerializer(self.user).data
         return data
+
+
+class ImpersonateSerializer(serializers.Serializer):
+    target_email = serializers.EmailField()
+
+
+class ImpersonateResponseSerializer(serializers.Serializer):
+    impersonating = UserSerializer()
+    impersonator_id = serializers.IntegerField()
+    refresh = serializers.CharField()
+    access = serializers.CharField()

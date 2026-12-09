@@ -20,6 +20,8 @@ from .models import (
 	Order,
 	PaymentProof,
 )
+from config.serializers import EmptySerializer
+
 from .serializers import (
 	AddToCartSerializer,
 	AdminOrderStatusSerializer,
@@ -30,9 +32,12 @@ from .serializers import (
 	CustomOrderCreateSerializer,
 	CustomOrderDecisionSerializer,
 	CustomOrderPaymentProofCreateSerializer,
+	CustomOrderPaymentProofSerializer,
 	CustomOrderQuoteSerializer,
 	CustomOrderSerializer,
+	CustomOrderStatusSerializer,
 	ExpertStartSerializer,
+	ExpertWorkloadSerializer,
 	OrderSerializer,
 	PaymentProofCreateSerializer,
 	PaymentProofReviewSerializer,
@@ -45,7 +50,9 @@ from .services import (
 	_assert_quantity_against_stock,
 	_get_shoppable_product,
 	apply_payment_proof_decision,
+	assert_custom_order_transition,
 	assert_order_transition,
+	cancel_order,
 	complete_order_if_paid,
 	get_or_create_cart,
 	mark_order_delivered,
@@ -170,6 +177,8 @@ class ExpertJobListView(generics.ListAPIView):
 			qs = qs.exclude(assigned_expert__isnull=True)
 		else:
 			qs = qs.filter(assigned_expert=user)
+		# Keep cancelled work out of the active desk; finished jobs still appear.
+		qs = qs.exclude(status=Order.Status.CANCELLED)
 		return qs.order_by(
 			models.F("queue_position").asc(nulls_last=True),
 			"queue_entered_at",
@@ -183,7 +192,7 @@ class ExpertWorkloadListView(APIView):
 	def get(self, request):
 		from .queue import experts_workload
 
-		return Response(experts_workload())
+		return Response(ExpertWorkloadSerializer(experts_workload(), many=True).data)
 
 
 class AssignExpertView(APIView):
@@ -205,22 +214,36 @@ class AssignExpertView(APIView):
 		serializer.is_valid(raise_exception=True)
 		expert = get_object_or_404(User, pk=serializer.validated_data["expert_id"], role="expert")
 		old_expert_id = order.assigned_expert_id
+		same_expert = old_expert_id == expert.id
+
 		order.assigned_expert = expert
-		order.assigned_at = timezone.now()
-		# Re-join queue under new expert.
-		order.queue_entered_at = None
-		order.queue_position = None
-		order.estimated_ready_at = None
-		order.save(
-			update_fields=[
-				"assigned_expert",
-				"assigned_at",
-				"queue_entered_at",
-				"queue_position",
-				"estimated_ready_at",
-				"updated_at",
-			]
-		)
+		if not same_expert or order.assigned_at is None:
+			order.assigned_at = timezone.now()
+
+		update_fields = ["assigned_expert", "assigned_at", "updated_at"]
+		if same_expert:
+			# Idempotent re-assign: keep FIFO place and production clocks.
+			pass
+		else:
+			# New expert starts fresh — leave old queue place and start state behind.
+			order.queue_entered_at = None
+			order.queue_position = None
+			order.estimated_ready_at = None
+			order.expert_started_at = None
+			order.expert_completed_at = None
+			order.production_days_override = None
+			update_fields.extend(
+				[
+					"queue_entered_at",
+					"queue_position",
+					"estimated_ready_at",
+					"expert_started_at",
+					"expert_completed_at",
+					"production_days_override",
+				]
+			)
+
+		order.save(update_fields=list(dict.fromkeys(update_fields)))
 		maybe_enter_queue(order)
 		if old_expert_id and old_expert_id != expert.id:
 			recompute_expert_queue(old_expert_id)
@@ -252,28 +275,38 @@ class ExpertStartView(APIView):
 			raise ValidationError(
 				{"status": "Production can only start once payment is verified."}
 			)
+		if order.expert_completed_at is not None or order.status in {
+			Order.Status.DELIVERED,
+			Order.Status.COMPLETED,
+			Order.Status.CANCELLED,
+		}:
+			raise ValidationError({"status": "This job is already finished or cancelled."})
 		serializer = ExpertStartSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
 		days = serializer.validated_data["days"]
-		order.estimated_completion_days = days
-		order.production_days_override = days
-		order.expert_started_at = timezone.now()
-		order.expert_completed_at = None
-		order.save(
-			update_fields=[
-				"estimated_completion_days",
-				"production_days_override",
-				"expert_started_at",
-				"expert_completed_at",
-				"updated_at",
-			]
-		)
-		if order.status == Order.Status.PAYMENT_VERIFIED:
-			transition_order_to_in_progress(order)
-			order.refresh_from_db()
-		maybe_enter_queue(order)
-		if order.assigned_expert_id:
-			recompute_expert_queue(order.assigned_expert_id)
+		from django.db import transaction
+
+		with transaction.atomic():
+			order = Order.objects.select_for_update().get(pk=order.pk)
+			# Transition (and any stock checks) before persisting expert clocks.
+			if order.status == Order.Status.PAYMENT_VERIFIED:
+				order = transition_order_to_in_progress(order)
+			order.estimated_completion_days = days
+			order.production_days_override = days
+			# Preserve original start time when updating days; only set on first start.
+			if order.expert_started_at is None:
+				order.expert_started_at = timezone.now()
+			order.save(
+				update_fields=[
+					"estimated_completion_days",
+					"production_days_override",
+					"expert_started_at",
+					"updated_at",
+				]
+			)
+			maybe_enter_queue(order)
+			if order.assigned_expert_id:
+				recompute_expert_queue(order.assigned_expert_id)
 		order.refresh_from_db()
 		return Response(OrderSerializer(order).data)
 
@@ -282,29 +315,40 @@ class ExpertCompleteView(APIView):
 	permission_classes = [IsExpertOrAdmin]
 
 	def post(self, request, order_id):
+		EmptySerializer(data=request.data or {}).is_valid(raise_exception=True)
 		from .queue import leave_expert_queue, recompute_expert_queue
 
-		order = get_object_or_404(Order, pk=order_id)
-		user = request.user
-		if getattr(user, "role", None) == "expert" and order.assigned_expert_id != user.id:
-			raise PermissionDenied("This job is not assigned to you.")
-		if not order.expert_started_at:
-			raise ValidationError({"detail": "Start the job before completing it."})
-		expert_id = order.assigned_expert_id
-		order.expert_completed_at = timezone.now()
-		update_fields = ["expert_completed_at", "updated_at"]
-		if order.status == Order.Status.IN_PROGRESS:
+		from django.db import transaction
+
+		with transaction.atomic():
+			order = Order.objects.select_for_update().filter(pk=order_id).first()
+			if order is None:
+				raise ValidationError({"detail": "Order not found."})
+			user = request.user
+			if getattr(user, "role", None) == "expert" and order.assigned_expert_id != user.id:
+				raise PermissionDenied("This job is not assigned to you.")
+			if order.expert_completed_at is not None or order.status in {
+				Order.Status.DELIVERED,
+				Order.Status.COMPLETED,
+				Order.Status.CANCELLED,
+			}:
+				raise ValidationError({"status": "This job is already finished or cancelled."})
+			if not order.expert_started_at:
+				raise ValidationError({"detail": "Start the job before completing it."})
+			if order.status != Order.Status.IN_PROGRESS:
+				raise ValidationError(
+					{"status": "Only in-progress jobs can be marked finished by the expert."}
+				)
+			expert_id = order.assigned_expert_id
+			order.expert_completed_at = timezone.now()
 			assert_order_transition(order, Order.Status.DELIVERED)
 			order.status = Order.Status.DELIVERED
-			update_fields.append("status")
-			order.save(update_fields=list(dict.fromkeys(update_fields)))
+			order.save(update_fields=["expert_completed_at", "status", "updated_at"])
 			if order.is_fully_paid:
 				complete_order_if_paid(order)
-		else:
-			order.save(update_fields=update_fields)
-		leave_expert_queue(order)
-		if expert_id:
-			recompute_expert_queue(expert_id)
+			leave_expert_queue(order)
+			if expert_id:
+				recompute_expert_queue(expert_id)
 		order.refresh_from_db()
 		return Response(OrderSerializer(order).data)
 
@@ -397,6 +441,14 @@ class AdminOrderStatusUpdateView(APIView):
 				raise ValidationError(
 					{"amount_paid": "Cannot verify payment with no approved proof or amount paid."}
 				)
+			if not order.has_minimum_deposit:
+				raise ValidationError(
+					{
+						"amount_paid": (
+							"At least 50% deposit must be recorded before marking payment verified."
+						)
+					}
+				)
 			assert_order_transition(order, new_status)
 			order.status = new_status
 			order.save(update_fields=["status", "updated_at"])
@@ -404,12 +456,7 @@ class AdminOrderStatusUpdateView(APIView):
 			if order.assigned_expert_id:
 				recompute_expert_queue(order.assigned_expert_id)
 		elif new_status == Order.Status.CANCELLED:
-			assert_order_transition(order, new_status)
-			order.status = new_status
-			order.save(update_fields=["status", "updated_at"])
-			leave_expert_queue(order)
-			if expert_id:
-				recompute_expert_queue(expert_id)
+			order = cancel_order(order)
 		else:
 			assert_order_transition(order, new_status)
 			order.status = new_status
@@ -447,6 +494,15 @@ class CustomOrderListCreateView(generics.ListCreateAPIView):
 			ensure_conversation_for_custom_order(custom_order)
 		except Exception:
 			pass
+
+	def create(self, request, *args, **kwargs):
+		serializer = self.get_serializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		self.perform_create(serializer)
+		# Return full order payload (create serializer omits id/status).
+		body = CustomOrderSerializer(serializer.instance).data
+		headers = self.get_success_headers(body)
+		return Response(body, status=status.HTTP_201_CREATED, headers=headers)
 
 
 class CustomOrderDetailView(generics.RetrieveAPIView):
@@ -513,6 +569,7 @@ class CustomOrderQuoteView(APIView):
 
 class CustomOrderConfirmView(APIView):
 	def post(self, request, pk):
+		EmptySerializer(data=request.data or {}).is_valid(raise_exception=True)
 		custom_order = get_object_or_404(CustomOrder, pk=pk, customer=request.user)
 		if custom_order.status != CustomOrder.Status.APPROVED:
 			raise ValidationError({"status": "Only approved quotes can be confirmed."})
@@ -564,7 +621,10 @@ class CustomOrderPaymentUploadView(APIView):
 			custom_order=custom_order,
 			proof=proof,
 		)
-		return Response(CustomOrderSerializer(custom_order).data, status=status.HTTP_201_CREATED)
+		return Response(
+			CustomOrderPaymentProofSerializer(proof).data,
+			status=status.HTTP_201_CREATED,
+		)
 
 
 class CustomOrderPaymentReviewView(APIView):
@@ -589,6 +649,9 @@ class CustomOrderPaymentReviewView(APIView):
 		from django.db import transaction
 
 		with transaction.atomic():
+			proof = CustomOrderPaymentProof.objects.select_for_update().get(pk=proof.pk)
+			if proof.status != CustomOrderPaymentProof.VerificationStatus.PENDING:
+				raise ValidationError({"status": "This payment proof was already reviewed."})
 			custom_order = CustomOrder.objects.select_for_update().get(pk=custom_order.pk)
 			if serializer.validated_data["approve"]:
 				proof.status = CustomOrderPaymentProof.VerificationStatus.APPROVED
@@ -629,13 +692,12 @@ class CustomOrderStatusUpdateView(APIView):
 
 	def post(self, request, pk):
 		custom_order = get_object_or_404(CustomOrder, pk=pk)
-		new_status = request.data.get("status")
-		allowed = {
-			CustomOrder.Status.IN_PROGRESS,
-			CustomOrder.Status.COMPLETED,
-		}
-		if new_status not in allowed:
-			raise ValidationError({"status": f"Allowed statuses: {sorted(allowed)}"})
+		serializer = CustomOrderStatusSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		new_status = serializer.validated_data["status"]
+		if custom_order.status == new_status:
+			return Response(CustomOrderSerializer(custom_order).data)
+		assert_custom_order_transition(custom_order, new_status)
 		if new_status == CustomOrder.Status.IN_PROGRESS and not custom_order.has_minimum_deposit:
 			raise ValidationError({"amount_paid": "Minimum 50% deposit required."})
 		if new_status == CustomOrder.Status.COMPLETED:

@@ -12,6 +12,8 @@ from users.serializers import (  # type: ignore
 	AdminUserSerializer,
 	ChangePasswordSerializer,
 	CustomTokenObtainPairSerializer,
+	ImpersonateResponseSerializer,
+	ImpersonateSerializer,
 	ProfileUpdateSerializer,
 	RegisterSerializer,
 	UserSerializer,
@@ -105,9 +107,9 @@ class ImpersonateView(APIView):
 				status=status.HTTP_403_FORBIDDEN,
 			)
 
-		target_email = request.data.get("target_email", "").strip()
-		if not target_email:
-			return Response({"detail": "target_email is required."}, status=status.HTTP_400_BAD_REQUEST)
+		serializer = ImpersonateSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		target_email = serializer.validated_data["target_email"]
 
 		try:
 			target = User.objects.get(email=target_email, is_active=True)
@@ -120,9 +122,15 @@ class ImpersonateView(APIView):
 				status=status.HTTP_400_BAD_REQUEST,
 			)
 
-		if target.role == User.Role.SYSTEM_ADMIN or getattr(target, "can_impersonate", False):
+		from products.permissions import ADMIN_ROLES
+
+		if (
+			target.role in ADMIN_ROLES
+			or target.role == User.Role.SYSTEM_ADMIN
+			or getattr(target, "can_impersonate", False)
+		):
 			return Response(
-				{"detail": "You cannot impersonate privileged system accounts."},
+				{"detail": "You cannot impersonate privileged admin accounts."},
 				status=status.HTTP_403_FORBIDDEN,
 			)
 
@@ -131,13 +139,14 @@ class ImpersonateView(APIView):
 		refresh.access_token["impersonator_id"] = actor.id
 		refresh["impersonator_id"] = actor.id
 
+		payload = {
+			"impersonating": target,
+			"impersonator_id": actor.id,
+			"refresh": str(refresh),
+			"access": str(refresh.access_token),
+		}
 		return Response(
-			{
-				"impersonating": UserSerializer(target).data,
-				"impersonator_id": actor.id,
-				"refresh": str(refresh),
-				"access": str(refresh.access_token),
-			},
+			ImpersonateResponseSerializer(payload).data,
 			status=status.HTTP_200_OK,
 		)
 

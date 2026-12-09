@@ -10,7 +10,14 @@ from products.permissions import ADMIN_ROLES, IsAdminOrSuperAdmin
 from .analytics import build_analytics
 from .models import FAQEntry, SiteContent
 from .rag import answer_question
-from .serializers import FAQEntrySerializer, RAGQuerySerializer, SiteContentSerializer
+from .serializers import (
+	AnalyticsQuerySerializer,
+	AnalyticsResponseSerializer,
+	FAQEntrySerializer,
+	RAGAnswerSerializer,
+	RAGQuerySerializer,
+	SiteContentSerializer,
+)
 
 
 class FAQAskAnonThrottle(AnonRateThrottle):
@@ -88,7 +95,10 @@ class AnalyticsView(APIView):
 	permission_classes = [IsAdminOrSuperAdmin]
 
 	def get(self, request):
-		return Response(build_analytics(request.query_params))
+		query = AnalyticsQuerySerializer(data=request.query_params)
+		query.is_valid(raise_exception=True)
+		payload = build_analytics(request.query_params)
+		return Response(AnalyticsResponseSerializer(payload).data)
 
 
 class RAGAskView(APIView):
@@ -99,4 +109,4 @@ class RAGAskView(APIView):
 		serializer = RAGQuerySerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
 		result = answer_question(serializer.validated_data["question"])
-		return Response(result, status=status.HTTP_200_OK)
+		return Response(RAGAnswerSerializer(result).data, status=status.HTTP_200_OK)

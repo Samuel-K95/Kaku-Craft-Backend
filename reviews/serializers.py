@@ -88,6 +88,11 @@ class ReviewCreateSerializer(serializers.ModelSerializer):
 		return attrs
 
 
+class ReviewUpdateSerializer(serializers.Serializer):
+	rating = serializers.IntegerField(min_value=1, max_value=5, required=False)
+	comment = serializers.CharField(required=False, allow_blank=True)
+
+
 class ReviewModerationSerializer(serializers.Serializer):
 	is_approved = serializers.BooleanField(required=False)
 	is_flagged = serializers.BooleanField(required=False)

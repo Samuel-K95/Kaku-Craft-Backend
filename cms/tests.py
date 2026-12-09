@@ -56,3 +56,13 @@ def test_public_cms_and_assistant(api_client, admin_user):
 	analytics = api_client.get(reverse("cms:analytics"), {"range": "monthly"})
 	assert analytics.status_code == status.HTTP_200_OK
 	assert "totals" in analytics.data
+	assert "timeseries" in analytics.data
+	assert "popular_products" in analytics.data
+
+	bad_range = api_client.get(reverse("cms:analytics"), {"range": "daily"})
+	assert bad_range.status_code == status.HTTP_400_BAD_REQUEST
+	assert "range" in bad_range.data
+
+	empty_ask = api_client.post(reverse("cms:assistant-ask"), {}, format="json")
+	assert empty_ask.status_code == status.HTTP_400_BAD_REQUEST
+	assert "question" in empty_ask.data

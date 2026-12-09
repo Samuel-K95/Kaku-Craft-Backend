@@ -133,7 +133,9 @@ def activate_telegram_link(token, chat_id):
 	link.telegram_chat_id = str(chat_id)
 	link.is_active = True
 	link.linked_at = timezone.now()
-	link.save(update_fields=["telegram_chat_id", "is_active", "linked_at"])
+	# Rotate so the same deep-link cannot rebind another chat later.
+	link.link_token = secrets.token_urlsafe(24)
+	link.save(update_fields=["telegram_chat_id", "is_active", "linked_at", "link_token"])
 	return link
 
 

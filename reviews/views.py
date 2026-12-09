@@ -1,6 +1,5 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
-from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,6 +12,7 @@ from .serializers import (
 	ReviewCreateSerializer,
 	ReviewModerationSerializer,
 	ReviewSerializer,
+	ReviewUpdateSerializer,
 	WishlistAddSerializer,
 	WishlistItemSerializer,
 )
@@ -91,17 +91,13 @@ class ReviewDetailView(APIView):
 
 	def patch(self, request, pk):
 		review = self.get_object(request, pk)
-		rating = request.data.get("rating", review.rating)
-		comment = request.data.get("comment", review.comment)
-		if rating is not None:
-			try:
-				rating = int(rating)
-			except (TypeError, ValueError) as exc:
-				raise ValidationError({"rating": "Must be an integer 1-5."}) from exc
-			if rating < 1 or rating > 5:
-				raise ValidationError({"rating": "Must be between 1 and 5."})
-		review.rating = rating
-		review.comment = comment if comment is not None else review.comment
+		serializer = ReviewUpdateSerializer(data=request.data, partial=True)
+		serializer.is_valid(raise_exception=True)
+		data = serializer.validated_data
+		if "rating" in data:
+			review.rating = data["rating"]
+		if "comment" in data:
+			review.comment = data["comment"]
 		review.is_approved = False
 		review.save()
 		return Response(ReviewSerializer(review).data)

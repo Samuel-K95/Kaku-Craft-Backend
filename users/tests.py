@@ -230,3 +230,50 @@ def test_change_password_requires_correct_old_password(api_client, user):
 
 	assert response.status_code == status.HTTP_400_BAD_REQUEST
 	assert "old_password" in response.data
+
+
+@pytest.mark.django_db
+def test_impersonate_rejects_missing_and_invalid_email(api_client, user):
+	system_admin = User.objects.create_user(
+		email="sysadmin@example.com",
+		full_name="System Admin",
+		password="Str0ngPass!234",
+		role=User.Role.SYSTEM_ADMIN,
+		can_impersonate=True,
+	)
+	api_client.force_authenticate(user=system_admin)
+
+	missing = api_client.post(reverse("users:impersonate"), {}, format="json")
+	assert missing.status_code == status.HTTP_400_BAD_REQUEST
+	assert "target_email" in missing.data
+
+	bad = api_client.post(
+		reverse("users:impersonate"),
+		{"target_email": "not-an-email"},
+		format="json",
+	)
+	assert bad.status_code == status.HTTP_400_BAD_REQUEST
+	assert "target_email" in bad.data
+
+
+@pytest.mark.django_db
+def test_impersonate_returns_serialized_tokens(api_client, user):
+	system_admin = User.objects.create_user(
+		email="sysadmin2@example.com",
+		full_name="System Admin Two",
+		password="Str0ngPass!234",
+		role=User.Role.SYSTEM_ADMIN,
+		can_impersonate=True,
+	)
+	api_client.force_authenticate(user=system_admin)
+
+	response = api_client.post(
+		reverse("users:impersonate"),
+		{"target_email": user.email},
+		format="json",
+	)
+	assert response.status_code == status.HTTP_200_OK
+	assert response.data["impersonating"]["email"] == user.email
+	assert response.data["impersonator_id"] == system_admin.id
+	assert "access" in response.data
+	assert "refresh" in response.data

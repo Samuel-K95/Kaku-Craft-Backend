@@ -10,6 +10,27 @@ class NotificationSerializer(serializers.ModelSerializer):
 		read_only_fields = fields
 
 
+class TelegramChatSerializer(serializers.Serializer):
+	id = serializers.IntegerField(required=False, allow_null=True)
+
+
+class TelegramMessageSerializer(serializers.Serializer):
+	text = serializers.CharField(required=False, allow_blank=True, default="")
+	chat = TelegramChatSerializer(required=False, default=dict)
+
+
+class TelegramWebhookSerializer(serializers.Serializer):
+	"""Tolerant Telegram Update shape — extra keys are ignored."""
+
+	message = TelegramMessageSerializer(required=False, default=dict)
+
+	def to_internal_value(self, data):
+		# Telegram payloads are loose; accept non-dict roots without hard failure.
+		if not isinstance(data, dict):
+			return {"message": {"text": "", "chat": {}}}
+		return super().to_internal_value(data)
+
+
 class TelegramLinkSerializer(serializers.ModelSerializer):
 	bot_username = serializers.SerializerMethodField()
 	deep_link = serializers.SerializerMethodField()

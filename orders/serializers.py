@@ -156,13 +156,17 @@ class PaymentProofCreateSerializer(serializers.ModelSerializer):
 				)
 			if not order.has_minimum_deposit:
 				deposit = order.deposit_required
-				# First payment (any kind) must meet the 50% deposit floor.
-				if amount < deposit:
+				covered = (order.amount_paid + pending_proof_reserved(order)).quantize(
+					Decimal("0.01")
+				)
+				shortfall = (deposit - covered).quantize(Decimal("0.01"))
+				# Floor applies to remaining deposit shortfall once pending proofs count.
+				if shortfall > 0 and amount < shortfall:
 					raise serializers.ValidationError(
 						{
 							"amount": (
-								f"Payment proof must be at least {deposit} "
-								f"(50% of order total)."
+								f"Payment proof must be at least {shortfall} "
+								f"to reach the 50% deposit ({deposit})."
 							)
 						}
 					)
@@ -273,6 +277,26 @@ class CreateOrderSerializer(serializers.Serializer):
 class AdminOrderStatusSerializer(serializers.Serializer):
 	status = serializers.ChoiceField(choices=Order.Status.choices)
 	admin_note = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class CustomOrderStatusSerializer(serializers.Serializer):
+	"""Admin-driven custom order status flips (subset of CustomOrder.Status)."""
+
+	status = serializers.ChoiceField(
+		choices=[
+			CustomOrder.Status.IN_PROGRESS,
+			CustomOrder.Status.COMPLETED,
+		]
+	)
+
+
+class ExpertWorkloadSerializer(serializers.Serializer):
+	expert_id = serializers.IntegerField()
+	expert_name = serializers.CharField()
+	expert_email = serializers.EmailField()
+	open_jobs = serializers.IntegerField()
+	projected_clear_date = serializers.CharField(allow_null=True, required=False)
+	total_production_days = serializers.IntegerField()
 
 
 class CustomOrderPaymentProofSerializer(serializers.ModelSerializer):
@@ -401,13 +425,16 @@ class CustomOrderPaymentProofCreateSerializer(serializers.ModelSerializer):
 			)
 		if not custom_order.has_minimum_deposit:
 			deposit = custom_order.deposit_required
-			if deposit is not None and amount < deposit:
-				raise serializers.ValidationError(
-					{
-						"amount": (
-							f"Deposit proof must be at least {deposit} "
-							f"(50% of quoted price)."
-						)
-					}
-				)
+			if deposit is not None:
+				covered = (custom_order.amount_paid + pending).quantize(Decimal("0.01"))
+				shortfall = (deposit - covered).quantize(Decimal("0.01"))
+				if shortfall > 0 and amount < shortfall:
+					raise serializers.ValidationError(
+						{
+							"amount": (
+								f"Deposit proof must be at least {shortfall} "
+								f"to reach the 50% deposit ({deposit})."
+							)
+						}
+					)
 		return attrs

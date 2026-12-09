@@ -123,3 +123,35 @@ def test_review_requires_completed_purchase_and_moderation(
 	)
 	assert moderated.status_code == status.HTTP_200_OK
 	assert Review.objects.get(pk=review_id).is_approved is True
+
+
+@pytest.mark.django_db
+def test_review_update_rejects_invalid_rating(api_client, customer, catalog):
+	api_client.force_authenticate(user=customer)
+	product = catalog["product"]
+	order = catalog["order"]
+	review = Review.objects.create(
+		user=customer,
+		product=product,
+		order=order,
+		rating=4,
+		comment="Nice",
+	)
+
+	bad = api_client.patch(
+		reverse("reviews:review-detail", kwargs={"pk": review.pk}),
+		{"rating": 9},
+		format="json",
+	)
+	assert bad.status_code == status.HTTP_400_BAD_REQUEST
+	assert "rating" in bad.data
+
+	ok = api_client.patch(
+		reverse("reviews:review-detail", kwargs={"pk": review.pk}),
+		{"rating": 5, "comment": "Updated"},
+		format="json",
+	)
+	assert ok.status_code == status.HTTP_200_OK
+	assert ok.data["rating"] == 5
+	assert ok.data["comment"] == "Updated"
+	assert ok.data["is_approved"] is False

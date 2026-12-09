@@ -49,3 +49,19 @@ def test_notification_list_and_telegram_link(api_client, customer):
 		)
 	assert webhook.status_code == status.HTTP_200_OK
 	assert webhook.data["ok"] is True
+	assert webhook.data["linked_user"] == customer.id
+
+	with override_settings(TELEGRAM_WEBHOOK_SECRET="test-webhook-secret"):
+		ignored = APIClient().post(
+			reverse("notifications:telegram-webhook"),
+			{"update_id": 1, "message": {"text": "hello", "chat": {"id": 99}}},
+			format="json",
+			HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN="test-webhook-secret",
+		)
+	assert ignored.status_code == status.HTTP_200_OK
+	assert ignored.data["ok"] is True
+
+	api_client.force_authenticate(user=customer)
+	marked = api_client.post(reverse("notifications:notification-read-all"), {}, format="json")
+	assert marked.status_code == status.HTTP_200_OK
+	assert "marked_read" in marked.data

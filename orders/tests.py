@@ -9,7 +9,7 @@ from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from orders.models import Order, PaymentProof
+from orders.models import CustomOrder, Order, PaymentProof
 from products.models import Category, Product
 
 User = get_user_model()
@@ -395,3 +395,200 @@ def test_experts_workload_endpoint(api_client, admin_user, expert, customer, pro
 	row = next(r for r in res.data if r["expert_id"] == expert.id)
 	assert row["open_jobs"] == 1
 	assert row["projected_clear_date"] is not None
+
+
+@pytest.mark.django_db
+def test_expert_update_days_preserves_started_at_and_complete_is_idempotent(
+	api_client, customer, admin_user, expert, product
+):
+	order = _paid_order(customer, product, production_days=6)
+	admin = _auth(api_client, admin_user)
+	admin.post(
+		reverse("orders:assign-expert", kwargs={"order_id": order.id}),
+		{"expert_id": expert.id},
+		format="json",
+	)
+	expert_client = _auth(APIClient(), expert)
+	start = expert_client.post(
+		reverse("orders:expert-start", kwargs={"order_id": order.id}),
+		{"days": 6},
+		format="json",
+	)
+	assert start.status_code == status.HTTP_200_OK
+	order.refresh_from_db()
+	started_at = order.expert_started_at
+	assert started_at is not None
+	assert order.production_status == "in_progress"
+
+	update = expert_client.post(
+		reverse("orders:expert-start", kwargs={"order_id": order.id}),
+		{"days": 9},
+		format="json",
+	)
+	assert update.status_code == status.HTTP_200_OK
+	order.refresh_from_db()
+	assert order.production_days_override == 9
+	assert order.expert_started_at == started_at
+
+	done = expert_client.post(
+		reverse("orders:expert-complete", kwargs={"order_id": order.id}),
+		{},
+		format="json",
+	)
+	assert done.status_code == status.HTTP_200_OK
+	again = expert_client.post(
+		reverse("orders:expert-complete", kwargs={"order_id": order.id}),
+		{},
+		format="json",
+	)
+	assert again.status_code == status.HTTP_400_BAD_REQUEST
+
+
+@pytest.mark.django_db
+def test_expert_jobs_hide_cancelled_and_waiting_deposit_stays_not_started(
+	api_client, customer, admin_user, expert, product
+):
+	waiting = Order.objects.create(
+		user=customer,
+		total_price=Decimal("100.00"),
+		amount_paid=Decimal("0.00"),
+		status=Order.Status.PENDING_PAYMENT,
+	)
+	from orders.models import OrderItem
+
+	OrderItem.objects.create(
+		order=waiting,
+		product=product,
+		product_name=product.name,
+		unit_price=product.price,
+		quantity=1,
+		line_total=product.price,
+	)
+	admin = _auth(api_client, admin_user)
+	admin.post(
+		reverse("orders:assign-expert", kwargs={"order_id": waiting.id}),
+		{"expert_id": expert.id},
+		format="json",
+	)
+	cancelled = _paid_order(customer, product, production_days=3)
+	admin.post(
+		reverse("orders:assign-expert", kwargs={"order_id": cancelled.id}),
+		{"expert_id": expert.id},
+		format="json",
+	)
+	cancelled.status = Order.Status.CANCELLED
+	cancelled.save(update_fields=["status", "updated_at"])
+
+	expert_client = _auth(APIClient(), expert)
+	jobs = expert_client.get(reverse("orders:expert-jobs"))
+	assert jobs.status_code == status.HTTP_200_OK
+	ids = {row["id"] for row in jobs.data}
+	assert waiting.id in ids
+	assert cancelled.id not in ids
+	waiting_row = next(row for row in jobs.data if row["id"] == waiting.id)
+	assert waiting_row["production_status"] == "not_started"
+	assert waiting_row["has_minimum_deposit"] is False
+
+
+@pytest.mark.django_db
+def test_cancel_in_progress_restores_stock(api_client, customer, admin_user, product):
+	buyer = _auth(api_client, customer)
+	buyer.post(
+		reverse("orders:cart-add"),
+		{"product_id": product.id, "quantity": 2},
+		format="json",
+	)
+	created = buyer.post(reverse("orders:order-list"), {}, format="json")
+	assert created.status_code == status.HTTP_201_CREATED
+	order_id = created.data["id"]
+
+	upload = buyer.post(
+		reverse("orders:order-payment-proof-upload", kwargs={"order_id": order_id}),
+		{"image": _image_upload("cancel-stock.png"), "amount": "100.00", "kind": "deposit"},
+		format="multipart",
+	)
+	assert upload.status_code == status.HTTP_201_CREATED
+
+	admin = _auth(APIClient(), admin_user)
+	product.refresh_from_db()
+	# Inventory is reserved at checkout (before deposit approve).
+	assert product.stock_quantity == 18
+
+	admin.post(
+		reverse("orders:order-payment-proof-review", kwargs={"proof_id": upload.data["id"]}),
+		{"approve": True},
+		format="json",
+	)
+	product.refresh_from_db()
+	assert product.stock_quantity == 18
+
+	order = Order.objects.get(pk=order_id)
+	assert order.status == Order.Status.IN_PROGRESS
+	assert order.stock_adjusted is True
+
+	cancelled = admin.post(
+		reverse("orders:order-status", kwargs={"order_id": order_id}),
+		{"status": "cancelled"},
+		format="json",
+	)
+	assert cancelled.status_code == status.HTTP_200_OK
+	assert cancelled.data["status"] == Order.Status.CANCELLED
+
+	product.refresh_from_db()
+	assert product.stock_quantity == 20
+	order.refresh_from_db()
+	assert order.stock_adjusted is False
+
+
+@pytest.mark.django_db
+def test_custom_order_status_rejects_invalid_payload(api_client, customer, admin_user):
+	custom = CustomOrder.objects.create(
+		customer=customer,
+		description="Custom blanket",
+		reference_image=_image_upload("custom-ref.png"),
+		status=CustomOrder.Status.AWAITING_PAYMENT,
+		quoted_price=Decimal("200.00"),
+		amount_paid=Decimal("100.00"),
+		customer_confirmed=True,
+	)
+	admin = _auth(api_client, admin_user)
+
+	missing = admin.post(
+		reverse("orders:custom-order-status", kwargs={"pk": custom.pk}),
+		{},
+		format="json",
+	)
+	assert missing.status_code == status.HTTP_400_BAD_REQUEST
+	assert "status" in missing.data
+
+	invalid = admin.post(
+		reverse("orders:custom-order-status", kwargs={"pk": custom.pk}),
+		{"status": "not_a_real_status"},
+		format="json",
+	)
+	assert invalid.status_code == status.HTTP_400_BAD_REQUEST
+	assert "status" in invalid.data
+
+
+@pytest.mark.django_db
+def test_expert_workload_serialized_shape(api_client, admin_user):
+	User.objects.create_user(
+		email="expert@example.com",
+		full_name="Expert One",
+		password="StrongPass!234",
+		role=User.Role.EXPERT,
+	)
+	admin = _auth(api_client, admin_user)
+	response = admin.get(reverse("orders:experts-workload"))
+	assert response.status_code == status.HTTP_200_OK
+	assert isinstance(response.data, list)
+	assert response.data
+	row = response.data[0]
+	assert set(row.keys()) >= {
+		"expert_id",
+		"expert_name",
+		"expert_email",
+		"open_jobs",
+		"projected_clear_date",
+		"total_production_days",
+	}
