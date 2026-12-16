@@ -70,6 +70,8 @@ class Product(models.Model):
 	status = models.CharField(max_length=20, choices=ProductStatus.choices, default=ProductStatus.ACTIVE)
 	is_active = models.BooleanField(default=True)
 	sold_count = models.PositiveIntegerField(default=0)
+	# Hex color strings shown on PDP / shop filters, e.g. ["#B85D43", "#52796F"].
+	colors = models.JSONField(default=list, blank=True)
 	social_links = models.JSONField(default=dict, blank=True, validators=[validate_social_links])
 	created_at = models.DateTimeField(auto_now_add=True)
 	updated_at = models.DateTimeField(auto_now=True)
