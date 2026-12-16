@@ -105,7 +105,7 @@ class CartItemDetailView(APIView):
 		serializer.is_valid(raise_exception=True)
 		quantity = serializer.validated_data["quantity"]
 		_get_shoppable_product(item.product_id)
-		_assert_quantity_against_stock(item.product, quantity)
+		_assert_quantity_against_stock(item.product, quantity, size=item.size or "")
 		item.quantity = quantity
 		item.save(update_fields=["quantity", "updated_at"])
 		ctx = {"request": request}

@@ -31,6 +31,7 @@ class CartItemSerializer(serializers.ModelSerializer):
 			"product_name",
 			"product_slug",
 			"product_image",
+			"size",
 			"stock_quantity",
 			"production_days",
 			"quantity",
@@ -69,6 +70,7 @@ class CartSerializer(serializers.ModelSerializer):
 class AddToCartSerializer(serializers.Serializer):
 	product_id = serializers.IntegerField()
 	quantity = serializers.IntegerField(min_value=1, default=1)
+	size = serializers.CharField(required=False, allow_blank=True, default="", max_length=16)
 
 	def create(self, validated_data):
 		user = self.context["request"].user
@@ -76,6 +78,7 @@ class AddToCartSerializer(serializers.Serializer):
 			user,
 			validated_data["product_id"],
 			validated_data.get("quantity", 1),
+			size=validated_data.get("size", ""),
 		)
 
 
@@ -90,6 +93,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
 			"id",
 			"product",
 			"product_name",
+			"size",
 			"unit_price",
 			"quantity",
 			"line_total",

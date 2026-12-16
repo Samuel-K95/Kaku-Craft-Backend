@@ -31,17 +31,23 @@ class Cart(models.Model):
 class CartItem(models.Model):
 	cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name="items")
 	product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="cart_items")
+	# Empty when the product has no size variants; otherwise Medium/Large/XL/XXL.
+	size = models.CharField(max_length=16, blank=True, default="")
 	quantity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
 	created_at = models.DateTimeField(auto_now_add=True)
 	updated_at = models.DateTimeField(auto_now=True)
 
 	class Meta:
 		constraints = [
-			models.UniqueConstraint(fields=["cart", "product"], name="uniq_cart_product"),
+			models.UniqueConstraint(
+				fields=["cart", "product", "size"],
+				name="uniq_cart_product_size",
+			),
 		]
 
 	def __str__(self):
-		return f"{self.product_id} x{self.quantity}"
+		size_bit = f" {self.size}" if self.size else ""
+		return f"{self.product_id}{size_bit} x{self.quantity}"
 
 	@property
 	def unit_price(self):
@@ -172,6 +178,7 @@ class OrderItem(models.Model):
 		related_name="order_items",
 	)
 	product_name = models.CharField(max_length=180)
+	size = models.CharField(max_length=16, blank=True, default="")
 	unit_price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
 	quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
 	line_total = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])

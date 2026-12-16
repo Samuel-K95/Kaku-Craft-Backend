@@ -9,8 +9,8 @@ from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from orders.models import CustomOrder, Order, PaymentProof
-from products.models import Category, Product
+from orders.models import CustomOrder, Order, OrderItem, PaymentProof
+from products.models import Category, Product, ProductSizeVariant
 
 User = get_user_model()
 
@@ -88,6 +88,59 @@ def test_cart_add_update_remove(api_client, customer, product):
 	removed = client.delete(reverse("orders:cart-item", kwargs={"item_id": item_id}))
 	assert removed.status_code == status.HTTP_200_OK
 	assert removed.data["item_count"] == 0
+
+
+@pytest.mark.django_db
+def test_cart_requires_size_when_variants_exist(api_client, customer, product):
+	ProductSizeVariant.objects.create(product=product, size="Medium", stock_quantity=5)
+	ProductSizeVariant.objects.create(product=product, size="Large", stock_quantity=5)
+	client = _auth(api_client, customer)
+
+	missing = client.post(
+		reverse("orders:cart-add"),
+		{"product_id": product.id, "quantity": 1},
+		format="json",
+	)
+	assert missing.status_code == status.HTTP_400_BAD_REQUEST
+
+	medium = client.post(
+		reverse("orders:cart-add"),
+		{"product_id": product.id, "quantity": 1, "size": "Medium"},
+		format="json",
+	)
+	assert medium.status_code == status.HTTP_201_CREATED
+	assert medium.data["item"]["size"] == "Medium"
+
+	large = client.post(
+		reverse("orders:cart-add"),
+		{"product_id": product.id, "quantity": 2, "size": "Large"},
+		format="json",
+	)
+	assert large.status_code == status.HTTP_201_CREATED
+	assert large.data["cart"]["item_count"] == 3
+	assert len(large.data["cart"]["items"]) == 2
+
+
+@pytest.mark.django_db
+def test_order_snapshots_size_and_decrements_variant(api_client, customer, product):
+	ProductSizeVariant.objects.create(product=product, size="Medium", stock_quantity=4)
+	ProductSizeVariant.objects.create(product=product, size="Large", stock_quantity=6)
+	client = _auth(api_client, customer)
+	client.post(
+		reverse("orders:cart-add"),
+		{"product_id": product.id, "quantity": 2, "size": "Medium"},
+		format="json",
+	)
+	created = client.post(reverse("orders:order-list"), {}, format="json")
+	assert created.status_code == status.HTTP_201_CREATED
+	order = Order.objects.get(pk=created.data["id"])
+	line = OrderItem.objects.get(order=order)
+	assert line.size == "Medium"
+	assert line.quantity == 2
+	medium = ProductSizeVariant.objects.get(product=product, size="Medium")
+	large = ProductSizeVariant.objects.get(product=product, size="Large")
+	assert medium.stock_quantity == 2
+	assert large.stock_quantity == 6
 
 
 @pytest.mark.django_db

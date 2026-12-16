@@ -67,10 +67,77 @@ def _get_shoppable_product(product_id):
 		raise ValidationError({"product_id": "Product not found or unavailable."}) from exc
 
 
-def _assert_quantity_against_stock(product, quantity):
+# Apparel that uses garment sizes. Bags, dolls, blankets, etc. do not.
+CLOTHING_CATEGORY_SLUGS = frozenset(
+	{
+		"cardigans",
+		"sweaters",
+		"beanies",
+		"scarves",
+		"gloves",
+		"socks",
+		"baby",
+	}
+)
+
+
+def _normalize_size(size):
+	if size is None:
+		return ""
+	return str(size).strip()
+
+
+def _product_uses_sizes(product):
+	slug = ""
+	category = getattr(product, "category", None)
+	if category is not None:
+		slug = getattr(category, "slug", "") or ""
+	return slug in CLOTHING_CATEGORY_SLUGS
+
+
+def _resolve_cart_size(product, size):
+	"""Require a valid variant size only for clothing with size variants."""
+	from products.models import ProductSizeVariant
+
+	size = _normalize_size(size)
+	if not _product_uses_sizes(product):
+		return ""
+
+	variant_sizes = list(
+		ProductSizeVariant.objects.filter(product=product).values_list("size", flat=True)
+	)
+	if variant_sizes:
+		if not size:
+			raise ValidationError({"size": "Please select a size for this product."})
+		if size not in variant_sizes:
+			raise ValidationError(
+				{"size": f"Invalid size. Choose one of: {', '.join(variant_sizes)}."}
+			)
+		return size
+	# Clothing without variants configured — size is not used.
+	return ""
+
+
+def _assert_quantity_against_stock(product, quantity, *, size=""):
 	"""In-stock items cannot exceed available units; OOS is made-to-order."""
 	if product.status == Product.ProductStatus.OUT_OF_STOCK or product.stock_quantity <= 0:
 		return
+	size = _normalize_size(size)
+	if size:
+		from products.models import ProductSizeVariant
+
+		variant = ProductSizeVariant.objects.filter(product=product, size=size).first()
+		if variant is not None:
+			if quantity > variant.stock_quantity:
+				raise ValidationError(
+					{
+						"quantity": (
+							f"Only {variant.stock_quantity} unit(s) of "
+							f"'{product.name}' ({size}) available."
+						)
+					}
+				)
+			return
 	if quantity > product.stock_quantity:
 		raise ValidationError(
 			{
@@ -81,19 +148,21 @@ def _assert_quantity_against_stock(product, quantity):
 		)
 
 
-def add_to_cart(user, product_id, quantity=1):
+def add_to_cart(user, product_id, quantity=1, size=""):
 	if quantity < 1:
 		raise ValidationError({"quantity": "Quantity must be at least 1."})
 
 	product = _get_shoppable_product(product_id)
+	size = _resolve_cart_size(product, size)
 	cart = get_or_create_cart(user)
 	item, created = CartItem.objects.get_or_create(
 		cart=cart,
 		product=product,
+		size=size,
 		defaults={"quantity": quantity},
 	)
 	new_qty = quantity if created else item.quantity + quantity
-	_assert_quantity_against_stock(product, new_qty)
+	_assert_quantity_against_stock(product, new_qty, size=size)
 	if not created:
 		item.quantity = new_qty
 		item.save(update_fields=["quantity", "updated_at"])
@@ -121,7 +190,7 @@ def create_order_from_cart(user, *, shipping_address="", notes="", discount_code
 			raise ValidationError(
 				{"cart": f"Product '{product.name}' is no longer available."}
 			)
-		_assert_quantity_against_stock(product, item.quantity)
+		_assert_quantity_against_stock(product, item.quantity, size=item.size or "")
 
 	discount = None
 	if discount_code:
@@ -153,6 +222,7 @@ def create_order_from_cart(user, *, shipping_address="", notes="", discount_code
 				order=None,  # set after create
 				product=product,
 				product_name=product.name,
+				size=item.size or "",
 				unit_price=unit,
 				quantity=item.quantity,
 				line_total=line_total,
@@ -375,8 +445,8 @@ def _decrement_stock_for_order(order, *, mark_adjusted=False):
 		product.stock_quantity -= item.quantity
 		product.sync_stock_status()
 		product.save(update_fields=["stock_quantity", "status", "updated_at"])
-		# Keep size-variant totals aligned with product stock when variants exist.
-		_decrement_variant_pool(product, item.quantity)
+		# Prefer the ordered size; fall back to pool heuristic for legacy lines.
+		_decrement_variant_for_item(product, item.quantity, size=getattr(item, "size", "") or "")
 		item.stock_taken = item.quantity
 		item.save(update_fields=["stock_taken"])
 		adjusted_any = True
@@ -390,9 +460,29 @@ def _decrement_stock_for_order(order, *, mark_adjusted=False):
 		order.stock_adjusted = True
 
 
-def _decrement_variant_pool(product, quantity):
-	"""Distribute a product-level take across size variants (largest first)."""
+def _decrement_variant_for_item(product, quantity, *, size=""):
+	"""Decrement the named size variant, or spread across the pool if size unknown."""
 	from products.models import ProductSizeVariant
+
+	size = _normalize_size(size)
+	if size:
+		variant = (
+			ProductSizeVariant.objects.select_for_update()
+			.filter(product=product, size=size)
+			.first()
+		)
+		if variant is not None:
+			if variant.stock_quantity < quantity:
+				raise ValidationError(
+					{
+						"stock": (
+							f"Insufficient stock for '{product.name}' ({size})."
+						)
+					}
+				)
+			variant.stock_quantity -= quantity
+			variant.save(update_fields=["stock_quantity"])
+			return
 
 	variants = list(
 		ProductSizeVariant.objects.select_for_update()
@@ -411,16 +501,25 @@ def _decrement_variant_pool(product, quantity):
 		remaining -= take
 
 
-def _restore_variant_pool(product, quantity):
-	"""Put restored units back onto the first variant (or create ONE size)."""
+def _restore_variant_for_item(product, quantity, *, size=""):
+	"""Restore units onto the named size variant, or the first variant if unknown."""
 	from products.models import ProductSizeVariant
 
-	variant = (
-		ProductSizeVariant.objects.select_for_update()
-		.filter(product=product)
-		.order_by("size")
-		.first()
-	)
+	size = _normalize_size(size)
+	variant = None
+	if size:
+		variant = (
+			ProductSizeVariant.objects.select_for_update()
+			.filter(product=product, size=size)
+			.first()
+		)
+	if variant is None:
+		variant = (
+			ProductSizeVariant.objects.select_for_update()
+			.filter(product=product)
+			.order_by("size")
+			.first()
+		)
 	if not variant:
 		return
 	variant.stock_quantity += quantity
@@ -440,7 +539,7 @@ def _restore_stock_for_order(order):
 		product.stock_quantity += taken
 		product.sync_stock_status()
 		product.save(update_fields=["stock_quantity", "status", "updated_at"])
-		_restore_variant_pool(product, taken)
+		_restore_variant_for_item(product, taken, size=getattr(item, "size", "") or "")
 		item.stock_taken = 0
 		item.save(update_fields=["stock_taken"])
 
