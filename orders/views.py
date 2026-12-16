@@ -18,6 +18,7 @@ from .models import (
 	CustomOrder,
 	CustomOrderPaymentProof,
 	Order,
+	OrderItem,
 	PaymentProof,
 )
 from config.serializers import EmptySerializer
@@ -36,8 +37,10 @@ from .serializers import (
 	CustomOrderQuoteSerializer,
 	CustomOrderSerializer,
 	CustomOrderStatusSerializer,
+	ExpertJobSerializer,
 	ExpertStartSerializer,
 	ExpertWorkloadSerializer,
+	OrderItemSerializer,
 	OrderSerializer,
 	PaymentProofCreateSerializer,
 	PaymentProofReviewSerializer,
@@ -132,7 +135,11 @@ class OrderListCreateView(generics.ListCreateAPIView):
 
 	def get_queryset(self):
 		user = self.request.user
-		qs = Order.objects.prefetch_related("items", "payment_proofs")
+		qs = Order.objects.prefetch_related(
+			"items__assigned_expert",
+			"items__product",
+			"payment_proofs",
+		)
 		if getattr(user, "role", None) in ADMIN_ROLES:
 			status_filter = self.request.query_params.get("status")
 			if status_filter:
@@ -157,19 +164,19 @@ class OrderDetailView(generics.RetrieveAPIView):
 		if getattr(user, "role", None) in ADMIN_ROLES:
 			return qs
 		if getattr(user, "role", None) == "expert":
-			return qs.filter(assigned_expert=user)
+			return qs.filter(items__assigned_expert=user).distinct()
 		return qs.filter(user=user)
 
 
 class ExpertJobListView(generics.ListAPIView):
-	serializer_class = OrderSerializer
+	serializer_class = ExpertJobSerializer
 	permission_classes = [IsExpertOrAdmin]
 
 	def get_queryset(self):
 		user = self.request.user
-		qs = Order.objects.prefetch_related("items", "payment_proofs").select_related(
-			"assigned_expert"
-		)
+		qs = OrderItem.objects.select_related(
+			"order", "assigned_expert", "product"
+		).exclude(order__status=Order.Status.CANCELLED)
 		if getattr(user, "role", None) in ADMIN_ROLES:
 			expert_id = self.request.query_params.get("expert_id")
 			if expert_id:
@@ -177,12 +184,11 @@ class ExpertJobListView(generics.ListAPIView):
 			qs = qs.exclude(assigned_expert__isnull=True)
 		else:
 			qs = qs.filter(assigned_expert=user)
-		# Keep cancelled work out of the active desk; finished jobs still appear.
-		qs = qs.exclude(status=Order.Status.CANCELLED)
 		return qs.order_by(
 			models.F("queue_position").asc(nulls_last=True),
 			"queue_entered_at",
-			"created_at",
+			"order__created_at",
+			"id",
 		)
 
 
@@ -196,42 +202,55 @@ class ExpertWorkloadListView(APIView):
 
 
 class AssignExpertView(APIView):
+	"""Deprecated order-level assign — use items/<id>/assign-expert/."""
+
 	permission_classes = [IsAdminOrSuperAdmin]
 
 	def post(self, request, order_id):
+		return Response(
+			{"detail": "Use POST /orders/items/<item_id>/assign-expert/ instead."},
+			status=status.HTTP_410_GONE,
+		)
+
+
+class AssignItemExpertView(APIView):
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	def post(self, request, item_id):
 		from .queue import maybe_enter_queue, recompute_expert_queue
 
-		order = get_object_or_404(Order, pk=order_id)
+		item = get_object_or_404(
+			OrderItem.objects.select_related("order"), pk=item_id
+		)
+		order = item.order
 		if order.status in {
 			Order.Status.DELIVERED,
 			Order.Status.COMPLETED,
 			Order.Status.CANCELLED,
-		} or order.expert_completed_at is not None:
+		} or item.expert_completed_at is not None:
 			raise ValidationError(
-				{"status": "Cannot assign an expert to a finished or cancelled order."}
+				{"status": "Cannot assign an expert to a finished or cancelled line."}
 			)
 		serializer = AssignExpertSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
-		expert = get_object_or_404(User, pk=serializer.validated_data["expert_id"], role="expert")
-		old_expert_id = order.assigned_expert_id
+		expert = get_object_or_404(
+			User, pk=serializer.validated_data["expert_id"], role="expert"
+		)
+		old_expert_id = item.assigned_expert_id
 		same_expert = old_expert_id == expert.id
 
-		order.assigned_expert = expert
-		if not same_expert or order.assigned_at is None:
-			order.assigned_at = timezone.now()
+		item.assigned_expert = expert
+		if not same_expert or item.assigned_at is None:
+			item.assigned_at = timezone.now()
 
-		update_fields = ["assigned_expert", "assigned_at", "updated_at"]
-		if same_expert:
-			# Idempotent re-assign: keep FIFO place and production clocks.
-			pass
-		else:
-			# New expert starts fresh — leave old queue place and start state behind.
-			order.queue_entered_at = None
-			order.queue_position = None
-			order.estimated_ready_at = None
-			order.expert_started_at = None
-			order.expert_completed_at = None
-			order.production_days_override = None
+		update_fields = ["assigned_expert", "assigned_at"]
+		if not same_expert:
+			item.queue_entered_at = None
+			item.queue_position = None
+			item.estimated_ready_at = None
+			item.expert_started_at = None
+			item.expert_completed_at = None
+			item.production_days_override = None
 			update_fields.extend(
 				[
 					"queue_entered_at",
@@ -243,114 +262,156 @@ class AssignExpertView(APIView):
 				]
 			)
 
-		order.save(update_fields=list(dict.fromkeys(update_fields)))
-		maybe_enter_queue(order)
+		item.save(update_fields=list(dict.fromkeys(update_fields)))
+		maybe_enter_queue(item)
 		if old_expert_id and old_expert_id != expert.id:
 			recompute_expert_queue(old_expert_id)
 		recompute_expert_queue(expert.id)
-		order.refresh_from_db()
-		return Response(OrderSerializer(order).data)
+		item.refresh_from_db()
+		return Response(OrderItemSerializer(item).data)
 
 
 class ExpertStartView(APIView):
+	"""Deprecated order-level start — use items/<id>/expert/start/."""
+
 	permission_classes = [IsExpertOrAdmin]
 
 	def post(self, request, order_id):
-		from .queue import maybe_enter_queue, recompute_expert_queue
-
-		order = get_object_or_404(Order, pk=order_id)
-		user = request.user
-		if order.assigned_expert_id is None:
-			raise ValidationError({"assigned_expert": "Assign an expert before starting production."})
-		if getattr(user, "role", None) == "expert" and order.assigned_expert_id != user.id:
-			raise PermissionDenied("This job is not assigned to you.")
-		if not order.has_minimum_deposit:
-			raise ValidationError(
-				{"amount_paid": "At least 50% deposit must be paid before production."}
-			)
-		if order.status not in {
-			Order.Status.PAYMENT_VERIFIED,
-			Order.Status.IN_PROGRESS,
-		}:
-			raise ValidationError(
-				{"status": "Production can only start once payment is verified."}
-			)
-		if order.expert_completed_at is not None or order.status in {
-			Order.Status.DELIVERED,
-			Order.Status.COMPLETED,
-			Order.Status.CANCELLED,
-		}:
-			raise ValidationError({"status": "This job is already finished or cancelled."})
-		serializer = ExpertStartSerializer(data=request.data)
-		serializer.is_valid(raise_exception=True)
-		days = serializer.validated_data["days"]
-		from django.db import transaction
-
-		with transaction.atomic():
-			order = Order.objects.select_for_update().get(pk=order.pk)
-			# Transition (and any stock checks) before persisting expert clocks.
-			if order.status == Order.Status.PAYMENT_VERIFIED:
-				order = transition_order_to_in_progress(order)
-			order.estimated_completion_days = days
-			order.production_days_override = days
-			# Preserve original start time when updating days; only set on first start.
-			if order.expert_started_at is None:
-				order.expert_started_at = timezone.now()
-			order.save(
-				update_fields=[
-					"estimated_completion_days",
-					"production_days_override",
-					"expert_started_at",
-					"updated_at",
-				]
-			)
-			maybe_enter_queue(order)
-			if order.assigned_expert_id:
-				recompute_expert_queue(order.assigned_expert_id)
-		order.refresh_from_db()
-		return Response(OrderSerializer(order).data)
+		return Response(
+			{"detail": "Use POST /orders/items/<item_id>/expert/start/ instead."},
+			status=status.HTTP_410_GONE,
+		)
 
 
 class ExpertCompleteView(APIView):
+	"""Deprecated order-level complete — use items/<id>/expert/complete/."""
+
 	permission_classes = [IsExpertOrAdmin]
 
 	def post(self, request, order_id):
-		EmptySerializer(data=request.data or {}).is_valid(raise_exception=True)
-		from .queue import leave_expert_queue, recompute_expert_queue
+		return Response(
+			{"detail": "Use POST /orders/items/<item_id>/expert/complete/ instead."},
+			status=status.HTTP_410_GONE,
+		)
 
+
+class ExpertItemStartView(APIView):
+	permission_classes = [IsExpertOrAdmin]
+
+	def post(self, request, item_id):
+		from .queue import maybe_enter_queue, recompute_expert_queue
 		from django.db import transaction
 
+		serializer = ExpertStartSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		days = serializer.validated_data["days"]
+
 		with transaction.atomic():
-			order = Order.objects.select_for_update().filter(pk=order_id).first()
-			if order is None:
-				raise ValidationError({"detail": "Order not found."})
+			item = (
+				OrderItem.objects.select_for_update()
+				.select_related("order")
+				.filter(pk=item_id)
+				.first()
+			)
+			if item is None:
+				raise ValidationError({"detail": "Order item not found."})
+			order = Order.objects.select_for_update().get(pk=item.order_id)
 			user = request.user
-			if getattr(user, "role", None) == "expert" and order.assigned_expert_id != user.id:
+			if item.assigned_expert_id is None:
+				raise ValidationError(
+					{"assigned_expert": "Assign an expert before starting production."}
+				)
+			if getattr(user, "role", None) == "expert" and item.assigned_expert_id != user.id:
 				raise PermissionDenied("This job is not assigned to you.")
-			if order.expert_completed_at is not None or order.status in {
+			if not order.has_minimum_deposit:
+				raise ValidationError(
+					{"amount_paid": "At least 50% deposit must be paid before production."}
+				)
+			if order.status not in {
+				Order.Status.PAYMENT_VERIFIED,
+				Order.Status.IN_PROGRESS,
+			}:
+				raise ValidationError(
+					{"status": "Production can only start once payment is verified."}
+				)
+			if item.expert_completed_at is not None or order.status in {
 				Order.Status.DELIVERED,
 				Order.Status.COMPLETED,
 				Order.Status.CANCELLED,
 			}:
 				raise ValidationError({"status": "This job is already finished or cancelled."})
-			if not order.expert_started_at:
+
+			if order.status == Order.Status.PAYMENT_VERIFIED:
+				order = transition_order_to_in_progress(order)
+
+			item.estimated_completion_days = days
+			item.production_days_override = days
+			if item.expert_started_at is None:
+				item.expert_started_at = timezone.now()
+			item.save(
+				update_fields=[
+					"estimated_completion_days",
+					"production_days_override",
+					"expert_started_at",
+				]
+			)
+			maybe_enter_queue(item)
+			if item.assigned_expert_id:
+				recompute_expert_queue(item.assigned_expert_id)
+		item.refresh_from_db()
+		return Response(OrderItemSerializer(item).data)
+
+
+class ExpertItemCompleteView(APIView):
+	permission_classes = [IsExpertOrAdmin]
+
+	def post(self, request, item_id):
+		EmptySerializer(data=request.data or {}).is_valid(raise_exception=True)
+		from .queue import leave_expert_queue, recompute_expert_queue
+		from django.db import transaction
+
+		with transaction.atomic():
+			item = (
+				OrderItem.objects.select_for_update()
+				.select_related("order")
+				.filter(pk=item_id)
+				.first()
+			)
+			if item is None:
+				raise ValidationError({"detail": "Order item not found."})
+			order = Order.objects.select_for_update().get(pk=item.order_id)
+			user = request.user
+			if getattr(user, "role", None) == "expert" and item.assigned_expert_id != user.id:
+				raise PermissionDenied("This job is not assigned to you.")
+			if item.expert_completed_at is not None or order.status in {
+				Order.Status.DELIVERED,
+				Order.Status.COMPLETED,
+				Order.Status.CANCELLED,
+			}:
+				raise ValidationError({"status": "This job is already finished or cancelled."})
+			if not item.expert_started_at:
 				raise ValidationError({"detail": "Start the job before completing it."})
 			if order.status != Order.Status.IN_PROGRESS:
 				raise ValidationError(
 					{"status": "Only in-progress jobs can be marked finished by the expert."}
 				)
-			expert_id = order.assigned_expert_id
-			order.expert_completed_at = timezone.now()
-			assert_order_transition(order, Order.Status.DELIVERED)
-			order.status = Order.Status.DELIVERED
-			order.save(update_fields=["expert_completed_at", "status", "updated_at"])
-			if order.is_fully_paid:
-				complete_order_if_paid(order)
-			leave_expert_queue(order)
+			expert_id = item.assigned_expert_id
+			item.expert_completed_at = timezone.now()
+			item.save(update_fields=["expert_completed_at"])
+			leave_expert_queue(item)
 			if expert_id:
 				recompute_expert_queue(expert_id)
-		order.refresh_from_db()
-		return Response(OrderSerializer(order).data)
+
+			# Deliver only when every line on the order is finished.
+			order.refresh_from_db()
+			if order.all_items_completed:
+				assert_order_transition(order, Order.Status.DELIVERED)
+				order.status = Order.Status.DELIVERED
+				order.save(update_fields=["status", "updated_at"])
+				if order.is_fully_paid:
+					complete_order_if_paid(order)
+		item.refresh_from_db()
+		return Response(OrderItemSerializer(item).data)
 
 
 class OrderPaymentProofUploadView(APIView):
@@ -414,23 +475,24 @@ class AdminOrderStatusUpdateView(APIView):
 	permission_classes = [IsAdminOrSuperAdmin]
 
 	def post(self, request, order_id):
-		from .queue import leave_expert_queue, maybe_enter_queue, recompute_expert_queue
+		from .queue import (
+			leave_all_item_queues_for_order,
+			maybe_enter_queue_for_order,
+			recompute_expert_queue,
+		)
 
 		order = get_object_or_404(Order, pk=order_id)
 		serializer = AdminOrderStatusSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
 		new_status = serializer.validated_data["status"]
-		expert_id = order.assigned_expert_id
 
 		if new_status == Order.Status.DELIVERED:
 			order = mark_order_delivered(order)
-			leave_expert_queue(order)
-			if expert_id:
+			for expert_id in leave_all_item_queues_for_order(order):
 				recompute_expert_queue(expert_id)
 		elif new_status == Order.Status.COMPLETED:
 			order = complete_order_if_paid(order)
-			leave_expert_queue(order)
-			if expert_id:
+			for expert_id in leave_all_item_queues_for_order(order):
 				recompute_expert_queue(expert_id)
 		elif new_status == Order.Status.IN_PROGRESS:
 			order = transition_order_to_in_progress(order)
@@ -452,9 +514,8 @@ class AdminOrderStatusUpdateView(APIView):
 			assert_order_transition(order, new_status)
 			order.status = new_status
 			order.save(update_fields=["status", "updated_at"])
-			maybe_enter_queue(order)
-			if order.assigned_expert_id:
-				recompute_expert_queue(order.assigned_expert_id)
+			for expert_id in maybe_enter_queue_for_order(order):
+				recompute_expert_queue(expert_id)
 		elif new_status == Order.Status.CANCELLED:
 			order = cancel_order(order)
 		else:

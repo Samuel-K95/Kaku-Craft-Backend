@@ -179,7 +179,7 @@ def test_order_payment_flow_fifty_percent_rule(api_client, customer, admin_user,
 
 	order.refresh_from_db()
 	assert order.amount_paid == Decimal("50.00")
-	assert order.status == Order.Status.IN_PROGRESS
+	assert order.status == Order.Status.PAYMENT_VERIFIED
 
 
 @pytest.mark.django_db
@@ -239,9 +239,9 @@ def test_customer_can_upload_remaining_payment_proof_in_verified_or_progress(
 	)
 
 	order = Order.objects.get(pk=order_id)
-	assert order.status == Order.Status.IN_PROGRESS
+	assert order.status == Order.Status.PAYMENT_VERIFIED
 
-	# Customer attempts to upload remaining 50% proof while order is IN_PROGRESS
+	# Customer attempts to upload remaining 50% proof while deposit is verified
 	remaining_upload = buyer.post(
 		reverse("orders:order-payment-proof-upload", kwargs={"order_id": order_id}),
 		{"image": _image_upload("remaining.png"), "amount": "50.00", "kind": "remaining"},
@@ -259,27 +259,34 @@ def expert(db):
 	)
 
 
-def _paid_order(customer, product, production_days=10):
+def _paid_order(customer, product, production_days=10, quantity=1):
 	product.production_days = production_days
 	product.save(update_fields=["production_days", "updated_at"])
+	line_total = product.price * quantity
 	order = Order.objects.create(
 		user=customer,
-		total_price=product.price,
-		amount_paid=product.price,
+		total_price=line_total,
+		amount_paid=line_total,
 		status=Order.Status.PAYMENT_VERIFIED,
 		shipping_address="Addis",
 	)
-	from orders.models import OrderItem
-
-	OrderItem.objects.create(
+	item = OrderItem.objects.create(
 		order=order,
 		product=product,
 		product_name=product.name,
 		unit_price=product.price,
-		quantity=1,
-		line_total=product.price,
+		quantity=quantity,
+		line_total=line_total,
 	)
-	return order
+	return order, item
+
+
+def _assign_item(admin_client, item_id, expert_id):
+	return admin_client.post(
+		reverse("orders:assign-item-expert", kwargs={"item_id": item_id}),
+		{"expert_id": expert_id},
+		format="json",
+	)
 
 
 @pytest.mark.django_db
@@ -290,9 +297,7 @@ def test_queue_assign_before_deposit_waits(api_client, customer, admin_user, exp
 		amount_paid=Decimal("0.00"),
 		status=Order.Status.PENDING_PAYMENT,
 	)
-	from orders.models import OrderItem
-
-	OrderItem.objects.create(
+	item = OrderItem.objects.create(
 		order=order,
 		product=product,
 		product_name=product.name,
@@ -301,18 +306,14 @@ def test_queue_assign_before_deposit_waits(api_client, customer, admin_user, exp
 		line_total=product.price,
 	)
 	admin = _auth(api_client, admin_user)
-	res = admin.post(
-		reverse("orders:assign-expert", kwargs={"order_id": order.id}),
-		{"expert_id": expert.id},
-		format="json",
-	)
+	res = _assign_item(admin, item.id, expert.id)
 	assert res.status_code == status.HTTP_200_OK
-	order.refresh_from_db()
-	assert order.assigned_expert_id == expert.id
-	assert order.queue_entered_at is None
-	assert order.queue_position is None
+	item.refresh_from_db()
+	assert item.assigned_expert_id == expert.id
+	assert item.queue_entered_at is None
+	assert item.queue_position is None
 
-	# Deposit unlocks queue membership for the already-assigned expert.
+	# Deposit unlocks queue membership for the already-assigned line.
 	buyer = _auth(APIClient(), customer)
 	upload = buyer.post(
 		reverse("orders:order-payment-proof-upload", kwargs={"order_id": order.id}),
@@ -326,22 +327,20 @@ def test_queue_assign_before_deposit_waits(api_client, customer, admin_user, exp
 		format="json",
 	)
 	order.refresh_from_db()
+	item.refresh_from_db()
 	assert order.has_minimum_deposit
-	assert order.queue_entered_at is not None
-	assert order.queue_position == 1
-	assert order.estimated_ready_at is not None
-	assert order.production_days_base is not None
+	assert order.status == Order.Status.PAYMENT_VERIFIED
+	assert item.queue_entered_at is not None
+	assert item.queue_position == 1
+	assert item.estimated_ready_at is not None
+	assert item.production_days_base is not None
 
 
 @pytest.mark.django_db
 def test_queue_fifo_and_override_and_complete(api_client, customer, admin_user, expert, product):
 	from datetime import timedelta
 
-	from django.utils import timezone
-
-	from orders.queue import recompute_expert_queue
-
-	o1 = _paid_order(customer, product, production_days=5)
+	o1, i1 = _paid_order(customer, product, production_days=5)
 	product2 = Product.objects.create(
 		category=product.category,
 		name="Second Piece",
@@ -352,58 +351,128 @@ def test_queue_fifo_and_override_and_complete(api_client, customer, admin_user, 
 		status=Product.ProductStatus.ACTIVE,
 		is_active=True,
 	)
-	o2 = _paid_order(customer, product2, production_days=7)
+	o2, i2 = _paid_order(customer, product2, production_days=7)
 
 	admin = _auth(APIClient(), admin_user)
-	a1 = admin.post(
-		reverse("orders:assign-expert", kwargs={"order_id": o1.id}),
-		{"expert_id": expert.id},
-		format="json",
-	)
-	a2 = admin.post(
-		reverse("orders:assign-expert", kwargs={"order_id": o2.id}),
-		{"expert_id": expert.id},
-		format="json",
-	)
+	a1 = _assign_item(admin, i1.id, expert.id)
+	a2 = _assign_item(admin, i2.id, expert.id)
 	assert a1.status_code == status.HTTP_200_OK
 	assert a2.status_code == status.HTTP_200_OK
-	o1.refresh_from_db()
-	o2.refresh_from_db()
-	assert o1.queue_position == 1
-	assert o2.queue_position == 2
-	assert o1.estimated_ready_at is not None
-	assert o2.estimated_ready_at is not None
-	assert o2.estimated_ready_at >= o1.estimated_ready_at
-	assert o1.production_days_base == 5
-	assert o2.production_days_base == 7
+	i1.refresh_from_db()
+	i2.refresh_from_db()
+	assert i1.queue_position == 1
+	assert i2.queue_position == 2
+	assert i1.estimated_ready_at is not None
+	assert i2.estimated_ready_at is not None
+	assert i2.estimated_ready_at >= i1.estimated_ready_at
+	assert i1.production_days_base == 5
+	assert i2.production_days_base == 7
 
 	# Expert overrides first job to 10 days → second ETA moves out
 	expert_client = _auth(APIClient(), expert)
 	start = expert_client.post(
-		reverse("orders:expert-start", kwargs={"order_id": o1.id}),
+		reverse("orders:expert-item-start", kwargs={"item_id": i1.id}),
 		{"days": 10},
 		format="json",
 	)
 	assert start.status_code == status.HTTP_200_OK
+	i1.refresh_from_db()
+	i2.refresh_from_db()
 	o1.refresh_from_db()
-	o2.refresh_from_db()
-	assert o1.production_days_override == 10
-	assert o1.queue_position == 1
-	assert o2.queue_position == 2
-	first_ready = o1.estimated_ready_at
-	second_ready = o2.estimated_ready_at
+	assert o1.status == Order.Status.IN_PROGRESS
+	assert i1.production_days_override == 10
+	assert i1.queue_position == 1
+	assert i2.queue_position == 2
+	first_ready = i1.estimated_ready_at
+	second_ready = i2.estimated_ready_at
 	assert second_ready == first_ready + timedelta(days=7)
 
 	# Completing head job advances the queue
 	done = expert_client.post(
-		reverse("orders:expert-complete", kwargs={"order_id": o1.id}),
+		reverse("orders:expert-item-complete", kwargs={"item_id": i1.id}),
 		{},
 		format="json",
 	)
 	assert done.status_code == status.HTTP_200_OK
-	o2.refresh_from_db()
-	assert o2.queue_position == 1
-	assert o2.estimated_ready_at is not None
+	i2.refresh_from_db()
+	assert i2.queue_position == 1
+	assert i2.estimated_ready_at is not None
+
+
+@pytest.mark.django_db
+def test_two_lines_two_experts_independent_queues(
+	api_client, customer, admin_user, expert, product
+):
+	expert2 = User.objects.create_user(
+		email="expert2@example.com",
+		full_name="Expert Two",
+		password="StrongPass!234",
+		role=User.Role.EXPERT,
+	)
+	product2 = Product.objects.create(
+		category=product.category,
+		name="Second Line",
+		description="x",
+		price=Decimal("60.00"),
+		stock_quantity=5,
+		production_days=4,
+		status=Product.ProductStatus.ACTIVE,
+		is_active=True,
+	)
+	order = Order.objects.create(
+		user=customer,
+		total_price=product.price + product2.price,
+		amount_paid=product.price + product2.price,
+		status=Order.Status.PAYMENT_VERIFIED,
+	)
+	item_a = OrderItem.objects.create(
+		order=order,
+		product=product,
+		product_name=product.name,
+		unit_price=product.price,
+		quantity=1,
+		line_total=product.price,
+	)
+	item_b = OrderItem.objects.create(
+		order=order,
+		product=product2,
+		product_name=product2.name,
+		unit_price=product2.price,
+		quantity=1,
+		line_total=product2.price,
+	)
+	admin = _auth(api_client, admin_user)
+	assert _assign_item(admin, item_a.id, expert.id).status_code == status.HTTP_200_OK
+	assert _assign_item(admin, item_b.id, expert2.id).status_code == status.HTTP_200_OK
+	item_a.refresh_from_db()
+	item_b.refresh_from_db()
+	assert item_a.queue_position == 1
+	assert item_b.queue_position == 1
+	assert item_a.assigned_expert_id == expert.id
+	assert item_b.assigned_expert_id == expert2.id
+
+	buyer = _auth(APIClient(), customer)
+	detail = buyer.get(reverse("orders:order-detail", kwargs={"pk": order.id}))
+	assert detail.status_code == status.HTTP_200_OK
+	by_id = {row["id"]: row for row in detail.data["items"]}
+	assert by_id[item_a.id]["production_status"] == "not_started"
+	assert by_id[item_b.id]["production_status"] == "not_started"
+	assert by_id[item_a.id]["assigned_expert"] == expert.id
+
+
+@pytest.mark.django_db
+def test_qty_greater_than_one_stays_one_job(api_client, customer, admin_user, expert, product):
+	order, item = _paid_order(customer, product, production_days=3, quantity=3)
+	admin = _auth(api_client, admin_user)
+	res = _assign_item(admin, item.id, expert.id)
+	assert res.status_code == status.HTTP_200_OK
+	assert OrderItem.objects.filter(order=order).count() == 1
+	expert_client = _auth(APIClient(), expert)
+	jobs = expert_client.get(reverse("orders:expert-jobs"))
+	assert jobs.status_code == status.HTTP_200_OK
+	mine = [j for j in jobs.data if j["id"] == item.id]
+	assert len(mine) == 1
+	assert mine[0]["quantity"] == 3
 
 
 @pytest.mark.django_db
@@ -414,35 +483,30 @@ def test_estimated_days_remaining_counts_down(customer, product, expert):
 
 	from orders.queue import maybe_enter_queue, recompute_expert_queue
 
-	order = _paid_order(customer, product, production_days=4)
-	order.assigned_expert = expert
-	order.assigned_at = timezone.now()
-	order.save(update_fields=["assigned_expert", "assigned_at", "updated_at"])
-	maybe_enter_queue(order)
+	order, item = _paid_order(customer, product, production_days=4)
+	item.assigned_expert = expert
+	item.assigned_at = timezone.now()
+	item.save(update_fields=["assigned_expert", "assigned_at"])
+	maybe_enter_queue(item)
 	recompute_expert_queue(expert.id)
-	order.refresh_from_db()
-	assert order.estimated_ready_at is not None
-	remaining_today = order.estimated_days_remaining
+	item.refresh_from_db()
+	assert item.estimated_ready_at is not None
+	remaining_today = item.estimated_days_remaining
 	assert remaining_today is not None and remaining_today >= 1
 
-	# Simulate clock by moving ready date earlier relative to "today"
-	order.estimated_ready_at = timezone.localdate() + timedelta(days=1)
-	order.save(update_fields=["estimated_ready_at", "updated_at"])
-	assert order.estimated_days_remaining == 1
-	order.estimated_ready_at = timezone.localdate()
-	order.save(update_fields=["estimated_ready_at", "updated_at"])
-	assert order.estimated_days_remaining == 0
+	item.estimated_ready_at = timezone.localdate() + timedelta(days=1)
+	item.save(update_fields=["estimated_ready_at"])
+	assert item.estimated_days_remaining == 1
+	item.estimated_ready_at = timezone.localdate()
+	item.save(update_fields=["estimated_ready_at"])
+	assert item.estimated_days_remaining == 0
 
 
 @pytest.mark.django_db
 def test_experts_workload_endpoint(api_client, admin_user, expert, customer, product):
-	order = _paid_order(customer, product, production_days=3)
+	_order, item = _paid_order(customer, product, production_days=3)
 	admin = _auth(api_client, admin_user)
-	admin.post(
-		reverse("orders:assign-expert", kwargs={"order_id": order.id}),
-		{"expert_id": expert.id},
-		format="json",
-	)
+	_assign_item(admin, item.id, expert.id)
 	res = admin.get(reverse("orders:experts-workload"))
 	assert res.status_code == status.HTTP_200_OK
 	row = next(r for r in res.data if r["expert_id"] == expert.id)
@@ -454,43 +518,43 @@ def test_experts_workload_endpoint(api_client, admin_user, expert, customer, pro
 def test_expert_update_days_preserves_started_at_and_complete_is_idempotent(
 	api_client, customer, admin_user, expert, product
 ):
-	order = _paid_order(customer, product, production_days=6)
+	order, item = _paid_order(customer, product, production_days=6)
 	admin = _auth(api_client, admin_user)
-	admin.post(
-		reverse("orders:assign-expert", kwargs={"order_id": order.id}),
-		{"expert_id": expert.id},
-		format="json",
-	)
+	_assign_item(admin, item.id, expert.id)
 	expert_client = _auth(APIClient(), expert)
 	start = expert_client.post(
-		reverse("orders:expert-start", kwargs={"order_id": order.id}),
+		reverse("orders:expert-item-start", kwargs={"item_id": item.id}),
 		{"days": 6},
 		format="json",
 	)
 	assert start.status_code == status.HTTP_200_OK
+	item.refresh_from_db()
 	order.refresh_from_db()
-	started_at = order.expert_started_at
+	started_at = item.expert_started_at
 	assert started_at is not None
-	assert order.production_status == "in_progress"
+	assert item.production_status == "in_progress"
+	assert order.status == Order.Status.IN_PROGRESS
 
 	update = expert_client.post(
-		reverse("orders:expert-start", kwargs={"order_id": order.id}),
+		reverse("orders:expert-item-start", kwargs={"item_id": item.id}),
 		{"days": 9},
 		format="json",
 	)
 	assert update.status_code == status.HTTP_200_OK
-	order.refresh_from_db()
-	assert order.production_days_override == 9
-	assert order.expert_started_at == started_at
+	item.refresh_from_db()
+	assert item.production_days_override == 9
+	assert item.expert_started_at == started_at
 
 	done = expert_client.post(
-		reverse("orders:expert-complete", kwargs={"order_id": order.id}),
+		reverse("orders:expert-item-complete", kwargs={"item_id": item.id}),
 		{},
 		format="json",
 	)
 	assert done.status_code == status.HTTP_200_OK
+	order.refresh_from_db()
+	assert order.status == Order.Status.COMPLETED
 	again = expert_client.post(
-		reverse("orders:expert-complete", kwargs={"order_id": order.id}),
+		reverse("orders:expert-item-complete", kwargs={"item_id": item.id}),
 		{},
 		format="json",
 	)
@@ -507,9 +571,7 @@ def test_expert_jobs_hide_cancelled_and_waiting_deposit_stays_not_started(
 		amount_paid=Decimal("0.00"),
 		status=Order.Status.PENDING_PAYMENT,
 	)
-	from orders.models import OrderItem
-
-	OrderItem.objects.create(
+	waiting_item = OrderItem.objects.create(
 		order=waiting,
 		product=product,
 		product_name=product.name,
@@ -518,17 +580,9 @@ def test_expert_jobs_hide_cancelled_and_waiting_deposit_stays_not_started(
 		line_total=product.price,
 	)
 	admin = _auth(api_client, admin_user)
-	admin.post(
-		reverse("orders:assign-expert", kwargs={"order_id": waiting.id}),
-		{"expert_id": expert.id},
-		format="json",
-	)
-	cancelled = _paid_order(customer, product, production_days=3)
-	admin.post(
-		reverse("orders:assign-expert", kwargs={"order_id": cancelled.id}),
-		{"expert_id": expert.id},
-		format="json",
-	)
+	_assign_item(admin, waiting_item.id, expert.id)
+	cancelled, cancelled_item = _paid_order(customer, product, production_days=3)
+	_assign_item(admin, cancelled_item.id, expert.id)
 	cancelled.status = Order.Status.CANCELLED
 	cancelled.save(update_fields=["status", "updated_at"])
 
@@ -536,11 +590,12 @@ def test_expert_jobs_hide_cancelled_and_waiting_deposit_stays_not_started(
 	jobs = expert_client.get(reverse("orders:expert-jobs"))
 	assert jobs.status_code == status.HTTP_200_OK
 	ids = {row["id"] for row in jobs.data}
-	assert waiting.id in ids
-	assert cancelled.id not in ids
-	waiting_row = next(row for row in jobs.data if row["id"] == waiting.id)
+	assert waiting_item.id in ids
+	assert cancelled_item.id not in ids
+	waiting_row = next(row for row in jobs.data if row["id"] == waiting_item.id)
 	assert waiting_row["production_status"] == "not_started"
 	assert waiting_row["has_minimum_deposit"] is False
+	assert waiting_row["order_id"] == waiting.id
 
 
 @pytest.mark.django_db
@@ -576,7 +631,7 @@ def test_cancel_in_progress_restores_stock(api_client, customer, admin_user, pro
 	assert product.stock_quantity == 18
 
 	order = Order.objects.get(pk=order_id)
-	assert order.status == Order.Status.IN_PROGRESS
+	assert order.status == Order.Status.PAYMENT_VERIFIED
 	assert order.stock_adjusted is True
 
 	cancelled = admin.post(

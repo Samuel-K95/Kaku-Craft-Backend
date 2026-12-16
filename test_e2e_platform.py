@@ -244,9 +244,12 @@ def test_e2e_auth_catalog_cart_checkout_queue_review_messaging_cms(actors, catal
 		Order.Status.IN_PROGRESS,
 	}
 
-	# --- Admin assign expert + workload ---
+	# --- Admin assign expert per line + workload ---
+	item_ids = [row["id"] for row in order_detail.data["items"]]
+	assert len(item_ids) >= 1
+	item_id = item_ids[0]
 	assign = admin_client.post(
-		reverse("orders:assign-expert", kwargs={"order_id": order_id}),
+		reverse("orders:assign-item-expert", kwargs={"item_id": item_id}),
 		{"expert_id": expert.id},
 		format="json",
 	)
@@ -256,6 +259,14 @@ def test_e2e_auth_catalog_cart_checkout_queue_review_messaging_cms(actors, catal
 	assert assign.data["queue_position"] == 1
 	assert assign.data["estimated_ready_at"] is not None
 
+	for other_id in item_ids[1:]:
+		other_assign = admin_client.post(
+			reverse("orders:assign-item-expert", kwargs={"item_id": other_id}),
+			{"expert_id": expert.id},
+			format="json",
+		)
+		assert other_assign.status_code == status.HTTP_200_OK
+
 	workload = admin_client.get(reverse("orders:experts-workload"))
 	assert workload.status_code == status.HTTP_200_OK
 	row = next(r for r in workload.data if r["expert_id"] == expert.id)
@@ -264,7 +275,7 @@ def test_e2e_auth_catalog_cart_checkout_queue_review_messaging_cms(actors, catal
 	# Idempotent same-expert assign keeps queue place
 	pos_before = assign.data["queue_position"]
 	reassign_same = admin_client.post(
-		reverse("orders:assign-expert", kwargs={"order_id": order_id}),
+		reverse("orders:assign-item-expert", kwargs={"item_id": item_id}),
 		{"expert_id": expert.id},
 		format="json",
 	)
@@ -275,14 +286,15 @@ def test_e2e_auth_catalog_cart_checkout_queue_review_messaging_cms(actors, catal
 	expert_client = _client(expert)
 	jobs = expert_client.get(reverse("orders:expert-jobs"))
 	assert jobs.status_code == status.HTTP_200_OK
-	job = next(j for j in jobs.data if j["id"] == order_id)
+	job = next(j for j in jobs.data if j["id"] == item_id)
+	assert job["order_id"] == order_id
 	assert job["queue_position"] == 1
 	assert job["has_minimum_deposit"] is True
 	assert job["production_status"] == "not_started"
 	assert job["shipping_address"]
 
 	start = expert_client.post(
-		reverse("orders:expert-start", kwargs={"order_id": order_id}),
+		reverse("orders:expert-item-start", kwargs={"item_id": item_id}),
 		{"days": 8},
 		format="json",
 	)
@@ -292,7 +304,7 @@ def test_e2e_auth_catalog_cart_checkout_queue_review_messaging_cms(actors, catal
 	started_at = start.data["expert_started_at"]
 
 	update_days = expert_client.post(
-		reverse("orders:expert-start", kwargs={"order_id": order_id}),
+		reverse("orders:expert-item-start", kwargs={"item_id": item_id}),
 		{"days": 12},
 		format="json",
 	)
@@ -300,18 +312,33 @@ def test_e2e_auth_catalog_cart_checkout_queue_review_messaging_cms(actors, catal
 	assert update_days.data["production_days_override"] == 12
 	assert update_days.data["expert_started_at"] == started_at
 
-	done = expert_client.post(
-		reverse("orders:expert-complete", kwargs={"order_id": order_id}),
-		{},
-		format="json",
-	)
-	assert done.status_code == status.HTTP_200_OK
-	assert done.data["status"] == Order.Status.DELIVERED
-	assert done.data["expert_completed_at"] is not None
-	assert done.data["queue_position"] is None
+	# Finish every line — order delivers only when all items are done.
+	for lid in item_ids:
+		if lid != item_id:
+			started = expert_client.post(
+				reverse("orders:expert-item-start", kwargs={"item_id": lid}),
+				{"days": 5},
+				format="json",
+			)
+			assert started.status_code == status.HTTP_200_OK
+		done = expert_client.post(
+			reverse("orders:expert-item-complete", kwargs={"item_id": lid}),
+			{},
+			format="json",
+		)
+		assert done.status_code == status.HTTP_200_OK
+		assert done.data["expert_completed_at"] is not None
+		assert done.data["production_status"] == "completed"
+
+	order_after_done = buyer.get(reverse("orders:order-detail", kwargs={"pk": order_id}))
+	assert order_after_done.status_code == status.HTTP_200_OK
+	assert order_after_done.data["status"] in {
+		Order.Status.DELIVERED,
+		Order.Status.COMPLETED,
+	}
 
 	# Remaining balance proof while delivered
-	remaining = Decimal(done.data["remaining_amount"])
+	remaining = Decimal(order_after_done.data["remaining_amount"])
 	if remaining > 0:
 		rem_upload = buyer.post(
 			reverse("orders:order-payment-proof-upload", kwargs={"order_id": order_id}),
@@ -506,9 +533,10 @@ def test_e2e_assign_before_deposit_then_expert_cannot_start_until_paid(actors, c
 	)
 	assert order_res.status_code == status.HTTP_201_CREATED
 	order_id = order_res.data["id"]
+	item_id = order_res.data["items"][0]["id"]
 
 	assign = admin_client.post(
-		reverse("orders:assign-expert", kwargs={"order_id": order_id}),
+		reverse("orders:assign-item-expert", kwargs={"item_id": item_id}),
 		{"expert_id": expert.id},
 		format="json",
 	)
@@ -517,7 +545,7 @@ def test_e2e_assign_before_deposit_then_expert_cannot_start_until_paid(actors, c
 	assert assign.data["queue_position"] is None
 
 	blocked = expert_client.post(
-		reverse("orders:expert-start", kwargs={"order_id": order_id}),
+		reverse("orders:expert-item-start", kwargs={"item_id": item_id}),
 		{"days": 7},
 		format="json",
 	)
@@ -537,12 +565,12 @@ def test_e2e_assign_before_deposit_then_expert_cannot_start_until_paid(actors, c
 	)
 
 	jobs = expert_client.get(reverse("orders:expert-jobs"))
-	job = next(j for j in jobs.data if j["id"] == order_id)
+	job = next(j for j in jobs.data if j["id"] == item_id)
 	assert job["queue_position"] == 1
 	assert job["has_minimum_deposit"] is True
 
 	start = expert_client.post(
-		reverse("orders:expert-start", kwargs={"order_id": order_id}),
+		reverse("orders:expert-item-start", kwargs={"item_id": item_id}),
 		{"days": 7},
 		format="json",
 	)

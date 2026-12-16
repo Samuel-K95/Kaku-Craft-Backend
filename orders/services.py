@@ -303,20 +303,20 @@ def transition_order_to_in_progress(order, *, decrement_stock=True):
 			{"amount_paid": "At least 50% deposit must be paid before production."}
 		)
 	if order.status == Order.Status.IN_PROGRESS:
-		from .queue import maybe_enter_queue, recompute_expert_queue
+		from .queue import maybe_enter_queue_for_order, recompute_expert_queue
 
-		if maybe_enter_queue(order) and order.assigned_expert_id:
-			recompute_expert_queue(order.assigned_expert_id)
+		for expert_id in maybe_enter_queue_for_order(order):
+			recompute_expert_queue(expert_id)
 		return order
 	assert_order_transition(order, Order.Status.IN_PROGRESS)
 	order.status = Order.Status.IN_PROGRESS
 	order.save(update_fields=["status", "updated_at"])
 	if decrement_stock:
 		_decrement_stock_for_order(order, mark_adjusted=True)
-	from .queue import maybe_enter_queue, recompute_expert_queue
+	from .queue import maybe_enter_queue_for_order, recompute_expert_queue
 
-	if maybe_enter_queue(order) and order.assigned_expert_id:
-		recompute_expert_queue(order.assigned_expert_id)
+	for expert_id in maybe_enter_queue_for_order(order):
+		recompute_expert_queue(expert_id)
 	return order
 
 
@@ -345,13 +345,7 @@ def apply_payment_proof_decision(proof, *, approved, reviewer, admin_note=""):
 			order.status = Order.Status.PAYMENT_VERIFIED
 			update_fields.append("status")
 
-		stock_should_decrement = False
-		if order.has_minimum_deposit and order.status == Order.Status.PAYMENT_VERIFIED:
-			assert_order_transition(order, Order.Status.IN_PROGRESS)
-			order.status = Order.Status.IN_PROGRESS
-			update_fields.append("status")
-			stock_should_decrement = True
-
+		# Stay payment_verified after deposit; in_progress starts when a line begins.
 		became_completed = False
 		if order.is_fully_paid and order.status == Order.Status.DELIVERED:
 			assert_order_transition(order, Order.Status.COMPLETED)
@@ -360,16 +354,14 @@ def apply_payment_proof_decision(proof, *, approved, reviewer, admin_note=""):
 			became_completed = True
 
 		order.save(update_fields=list(dict.fromkeys(update_fields)))
-		if stock_should_decrement:
-			_decrement_stock_for_order(order, mark_adjusted=True)
 		if became_completed:
 			_bump_sold_counts(order)
 
-		# Deposit may unlock queue membership for an already-assigned expert.
-		from .queue import maybe_enter_queue, recompute_expert_queue
+		# Deposit may unlock queue membership for already-assigned lines.
+		from .queue import maybe_enter_queue_for_order, recompute_expert_queue
 
-		if maybe_enter_queue(order) and order.assigned_expert_id:
-			recompute_expert_queue(order.assigned_expert_id)
+		for expert_id in maybe_enter_queue_for_order(order):
+			recompute_expert_queue(expert_id)
 	else:
 		proof.status = PaymentProof.VerificationStatus.REJECTED
 		proof.save(update_fields=["status", "reviewed_by", "reviewed_at", "admin_note"])
@@ -385,8 +377,6 @@ def apply_payment_proof_decision(proof, *, approved, reviewer, admin_note=""):
 
 @transaction.atomic
 def mark_order_delivered(order):
-	from django.utils import timezone
-
 	order = Order.objects.select_for_update().get(pk=order.pk)
 	if order.status == Order.Status.COMPLETED:
 		return order
@@ -399,12 +389,13 @@ def mark_order_delivered(order):
 		return order
 	assert_order_transition(order, Order.Status.DELIVERED)
 	order.status = Order.Status.DELIVERED
-	update_fields = ["status", "updated_at"]
-	# If an expert had started the job, close their clock when admin marks delivered.
-	if order.expert_started_at and order.expert_completed_at is None:
-		order.expert_completed_at = timezone.now()
-		update_fields.append("expert_completed_at")
-	order.save(update_fields=update_fields)
+	order.save(update_fields=["status", "updated_at"])
+	# Close any open item production clocks when admin marks delivered.
+	now = timezone.now()
+	for item in order.items.select_for_update().all():
+		if item.expert_started_at and item.expert_completed_at is None:
+			item.expert_completed_at = now
+			item.save(update_fields=["expert_completed_at"])
 	if order.is_fully_paid:
 		assert_order_transition(order, Order.Status.COMPLETED)
 		order.status = Order.Status.COMPLETED
@@ -550,35 +541,34 @@ def _restore_stock_for_order(order):
 @transaction.atomic
 def cancel_order(order):
 	"""Cancel an open order and restore inventory when production had reserved it."""
-	from .queue import leave_expert_queue, recompute_expert_queue
+	from .queue import leave_all_item_queues_for_order, recompute_expert_queue
 
 	order = Order.objects.select_for_update().get(pk=order.pk)
-	expert_id = order.assigned_expert_id
 	assert_order_transition(order, Order.Status.CANCELLED)
 	_restore_stock_for_order(order)
 	order.status = Order.Status.CANCELLED
-	order.expert_started_at = None
-	order.expert_completed_at = None
-	order.production_days_override = None
-	order.estimated_completion_days = None
-	order.queue_entered_at = None
-	order.queue_position = None
-	order.estimated_ready_at = None
-	order.save(
-		update_fields=[
-			"status",
-			"expert_started_at",
-			"expert_completed_at",
-			"production_days_override",
-			"estimated_completion_days",
-			"queue_entered_at",
-			"queue_position",
-			"estimated_ready_at",
-			"updated_at",
-		]
-	)
-	leave_expert_queue(order)
-	if expert_id:
+	order.save(update_fields=["status", "updated_at"])
+	for item in order.items.select_for_update().all():
+		item.expert_started_at = None
+		item.expert_completed_at = None
+		item.production_days_override = None
+		item.estimated_completion_days = None
+		item.queue_entered_at = None
+		item.queue_position = None
+		item.estimated_ready_at = None
+		item.save(
+			update_fields=[
+				"expert_started_at",
+				"expert_completed_at",
+				"production_days_override",
+				"estimated_completion_days",
+				"queue_entered_at",
+				"queue_position",
+				"estimated_ready_at",
+			]
+		)
+	expert_ids = leave_all_item_queues_for_order(order)
+	for expert_id in expert_ids:
 		recompute_expert_queue(expert_id)
 	return order
 

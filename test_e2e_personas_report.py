@@ -638,10 +638,11 @@ def test_e2e_all_personas_full_matrix(world, R):
 			[401, 403],
 		)
 
-		# ─── EXPERT queue / start / complete ───────────────────────
+		# ─── EXPERT queue / start / complete (item-level) ──────────
 		sc = "assign_queue"
+		item_id = order_detail.data["items"][0]["id"]
 		assign = admin_c.post(
-			reverse("orders:assign-expert", kwargs={"order_id": order_id}),
+			reverse("orders:assign-item-expert", kwargs={"item_id": item_id}),
 			{"expert_id": expert.id},
 			format="json",
 		)
@@ -659,7 +660,7 @@ def test_e2e_all_personas_full_matrix(world, R):
 
 		# Wrong expert cannot start
 		blocked_other = expert2_c.post(
-			reverse("orders:expert-start", kwargs={"order_id": order_id}),
+			reverse("orders:expert-item-start", kwargs={"item_id": item_id}),
 			{"days": 5},
 			format="json",
 		)
@@ -674,10 +675,10 @@ def test_e2e_all_personas_full_matrix(world, R):
 		jobs = expert_c.get(reverse("orders:expert-jobs"))
 		R.assert_status("expert", "desk", "list_jobs", jobs, 200)
 		job_ids = {j["id"] for j in jobs.data}
-		R.assert_true("expert", "desk", "sees_assigned_job", order_id in job_ids)
+		R.assert_true("expert", "desk", "sees_assigned_job", item_id in job_ids)
 
 		start = expert_c.post(
-			reverse("orders:expert-start", kwargs={"order_id": order_id}),
+			reverse("orders:expert-item-start", kwargs={"item_id": item_id}),
 			{"days": 7},
 			format="json",
 		)
@@ -691,7 +692,7 @@ def test_e2e_all_personas_full_matrix(world, R):
 		)
 		started_at = start.data.get("expert_started_at")
 		update_days = expert_c.post(
-			reverse("orders:expert-start", kwargs={"order_id": order_id}),
+			reverse("orders:expert-item-start", kwargs={"item_id": item_id}),
 			{"days": 9},
 			format="json",
 		)
@@ -704,16 +705,18 @@ def test_e2e_all_personas_full_matrix(world, R):
 		)
 
 		done = expert_c.post(
-			reverse("orders:expert-complete", kwargs={"order_id": order_id}),
+			reverse("orders:expert-item-complete", kwargs={"item_id": item_id}),
 			{},
 			format="json",
 		)
 		R.assert_status("expert", "desk", "complete_job", done, 200)
+		order_after = buyer.get(reverse("orders:order-detail", kwargs={"pk": order_id}))
 		R.assert_true(
 			"expert",
 			"desk",
 			"delivered_after_complete",
-			done.data.get("status") == Order.Status.DELIVERED,
+			order_after.data.get("status")
+			in {Order.Status.DELIVERED, Order.Status.COMPLETED},
 		)
 
 		# Remaining payment → completed
@@ -822,8 +825,9 @@ def test_e2e_all_personas_full_matrix(world, R):
 		)
 		R.assert_status("customer", sc, "create_unpaid_order", wait, 201)
 		wait_id = wait.data["id"]
+		wait_item_id = wait.data["items"][0]["id"]
 		early = admin_c.post(
-			reverse("orders:assign-expert", kwargs={"order_id": wait_id}),
+			reverse("orders:assign-item-expert", kwargs={"item_id": wait_item_id}),
 			{"expert_id": expert.id},
 			format="json",
 		)
@@ -835,7 +839,7 @@ def test_e2e_all_personas_full_matrix(world, R):
 			early.data.get("queue_entered_at") is None,
 		)
 		blocked = expert_c.post(
-			reverse("orders:expert-start", kwargs={"order_id": wait_id}),
+			reverse("orders:expert-item-start", kwargs={"item_id": wait_item_id}),
 			{"days": 4},
 			format="json",
 		)

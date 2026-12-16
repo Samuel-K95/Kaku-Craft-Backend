@@ -46,6 +46,21 @@ urlpatterns = [
 		views.ExpertCompleteView.as_view(),
 		name="expert-complete",
 	),
+	path(
+		"items/<int:item_id>/assign-expert/",
+		views.AssignItemExpertView.as_view(),
+		name="assign-item-expert",
+	),
+	path(
+		"items/<int:item_id>/expert/start/",
+		views.ExpertItemStartView.as_view(),
+		name="expert-item-start",
+	),
+	path(
+		"items/<int:item_id>/expert/complete/",
+		views.ExpertItemCompleteView.as_view(),
+		name="expert-item-complete",
+	),
 	path("custom/", views.CustomOrderListCreateView.as_view(), name="custom-order-list"),
 	path("custom/<int:pk>/", views.CustomOrderDetailView.as_view(), name="custom-order-detail"),
 	path(

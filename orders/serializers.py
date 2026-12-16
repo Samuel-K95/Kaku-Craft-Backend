@@ -87,6 +87,13 @@ class UpdateCartItemSerializer(serializers.Serializer):
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
+	production_status = serializers.CharField(read_only=True)
+	effective_production_days = serializers.IntegerField(read_only=True)
+	estimated_days_remaining = serializers.IntegerField(read_only=True, allow_null=True)
+	assigned_expert_name = serializers.CharField(
+		source="assigned_expert.full_name", read_only=True, allow_null=True
+	)
+
 	class Meta:
 		model = OrderItem
 		fields = [
@@ -97,6 +104,72 @@ class OrderItemSerializer(serializers.ModelSerializer):
 			"unit_price",
 			"quantity",
 			"line_total",
+			"assigned_expert",
+			"assigned_expert_name",
+			"assigned_at",
+			"queue_entered_at",
+			"production_days_base",
+			"production_days_override",
+			"effective_production_days",
+			"estimated_ready_at",
+			"queue_position",
+			"estimated_days_remaining",
+			"estimated_completion_days",
+			"expert_started_at",
+			"expert_completed_at",
+			"production_status",
+		]
+		read_only_fields = fields
+
+
+class ExpertJobSerializer(serializers.ModelSerializer):
+	"""Order line as an expert desk job, with parent order context."""
+
+	production_status = serializers.CharField(read_only=True)
+	effective_production_days = serializers.IntegerField(read_only=True)
+	estimated_days_remaining = serializers.IntegerField(read_only=True, allow_null=True)
+	assigned_expert_name = serializers.CharField(
+		source="assigned_expert.full_name", read_only=True, allow_null=True
+	)
+	order_id = serializers.IntegerField(source="order.id", read_only=True)
+	order_status = serializers.CharField(source="order.status", read_only=True)
+	shipping_address = serializers.CharField(source="order.shipping_address", read_only=True)
+	notes = serializers.CharField(source="order.notes", read_only=True)
+	has_minimum_deposit = serializers.BooleanField(
+		source="order.has_minimum_deposit", read_only=True
+	)
+	created_at = serializers.DateTimeField(source="order.created_at", read_only=True)
+
+	class Meta:
+		model = OrderItem
+		fields = [
+			"id",
+			"order_id",
+			"order_status",
+			"product",
+			"product_name",
+			"size",
+			"quantity",
+			"unit_price",
+			"line_total",
+			"shipping_address",
+			"notes",
+			"has_minimum_deposit",
+			"assigned_expert",
+			"assigned_expert_name",
+			"assigned_at",
+			"queue_entered_at",
+			"production_days_base",
+			"production_days_override",
+			"effective_production_days",
+			"estimated_ready_at",
+			"queue_position",
+			"estimated_days_remaining",
+			"estimated_completion_days",
+			"expert_started_at",
+			"expert_completed_at",
+			"production_status",
+			"created_at",
 		]
 		read_only_fields = fields
 
@@ -194,11 +267,6 @@ class OrderSerializer(serializers.ModelSerializer):
 	has_minimum_deposit = serializers.BooleanField(read_only=True)
 	is_fully_paid = serializers.BooleanField(read_only=True)
 	production_status = serializers.CharField(read_only=True)
-	effective_production_days = serializers.IntegerField(read_only=True)
-	estimated_days_remaining = serializers.IntegerField(read_only=True, allow_null=True)
-	assigned_expert_name = serializers.CharField(
-		source="assigned_expert.full_name", read_only=True, allow_null=True
-	)
 
 	class Meta:
 		model = Order
@@ -215,19 +283,6 @@ class OrderSerializer(serializers.ModelSerializer):
 			"notes",
 			"items",
 			"payment_proofs",
-			"assigned_expert",
-			"assigned_expert_name",
-			"assigned_at",
-			"queue_entered_at",
-			"production_days_base",
-			"production_days_override",
-			"effective_production_days",
-			"estimated_ready_at",
-			"queue_position",
-			"estimated_days_remaining",
-			"estimated_completion_days",
-			"expert_started_at",
-			"expert_completed_at",
 			"production_status",
 			"created_at",
 			"updated_at",
@@ -237,19 +292,6 @@ class OrderSerializer(serializers.ModelSerializer):
 			"status",
 			"total_price",
 			"amount_paid",
-			"assigned_expert",
-			"assigned_expert_name",
-			"assigned_at",
-			"queue_entered_at",
-			"production_days_base",
-			"production_days_override",
-			"effective_production_days",
-			"estimated_ready_at",
-			"queue_position",
-			"estimated_days_remaining",
-			"estimated_completion_days",
-			"expert_started_at",
-			"expert_completed_at",
 			"production_status",
 			"created_at",
 			"updated_at",

@@ -83,22 +83,6 @@ class Order(models.Model):
 	)
 	notes = models.TextField(blank=True)
 	shipping_address = models.TextField(blank=True)
-	assigned_expert = models.ForeignKey(
-		settings.AUTH_USER_MODEL,
-		on_delete=models.SET_NULL,
-		null=True,
-		blank=True,
-		related_name="assigned_orders",
-	)
-	assigned_at = models.DateTimeField(null=True, blank=True)
-	queue_entered_at = models.DateTimeField(null=True, blank=True)
-	production_days_base = models.PositiveIntegerField(null=True, blank=True)
-	production_days_override = models.PositiveIntegerField(null=True, blank=True)
-	estimated_ready_at = models.DateField(null=True, blank=True)
-	queue_position = models.PositiveIntegerField(null=True, blank=True)
-	estimated_completion_days = models.PositiveIntegerField(null=True, blank=True)
-	expert_started_at = models.DateTimeField(null=True, blank=True)
-	expert_completed_at = models.DateTimeField(null=True, blank=True)
 	# True after production path has taken inventory; cancel restores when set.
 	stock_adjusted = models.BooleanField(default=False)
 	created_at = models.DateTimeField(auto_now_add=True)
@@ -110,8 +94,6 @@ class Order(models.Model):
 			models.Index(fields=["status"]),
 			models.Index(fields=["created_at"]),
 			models.Index(fields=["user", "status"]),
-			models.Index(fields=["assigned_expert", "queue_entered_at"]),
-			models.Index(fields=["assigned_expert", "queue_position"]),
 		]
 
 	def __str__(self):
@@ -136,36 +118,28 @@ class Order(models.Model):
 
 	@property
 	def production_status(self):
+		"""Aggregate line production for order-level badges."""
 		if self.status == self.Status.CANCELLED:
 			return "not_started"
-		if self.expert_completed_at or self.status in {
-			self.Status.DELIVERED,
-			self.Status.COMPLETED,
-		}:
+		if self.status in {self.Status.DELIVERED, self.Status.COMPLETED}:
 			return "completed"
-		# Prefer expert clock over order status so "Update Days" / Finish stay accurate
-		# when admin moves an order to in_progress before the expert presses Start.
-		if self.expert_started_at:
+		items = list(self.items.all())
+		if not items:
+			return "not_started"
+		if all(item.production_status == "completed" for item in items):
+			return "completed"
+		if any(item.production_status == "in_progress" for item in items):
+			return "in_progress"
+		if any(item.expert_started_at for item in items):
 			return "in_progress"
 		return "not_started"
 
 	@property
-	def effective_production_days(self):
-		"""Job length for queue math: override → base → default 14 (not calendar ETA)."""
-		if self.production_days_override is not None:
-			return self.production_days_override
-		if self.production_days_base is not None:
-			return self.production_days_base
-		return 14
-
-	@property
-	def estimated_days_remaining(self):
-		from django.utils import timezone
-
-		if not self.estimated_ready_at:
-			return None
-		delta = (self.estimated_ready_at - timezone.localdate()).days
-		return max(0, delta)
+	def all_items_completed(self) -> bool:
+		items = list(self.items.all())
+		if not items:
+			return False
+		return all(item.expert_completed_at is not None for item in items)
 
 
 class OrderItem(models.Model):
@@ -187,8 +161,69 @@ class OrderItem(models.Model):
 	# Units actually deducted from inventory (0 for made-to-order / OOS skips).
 	stock_taken = models.PositiveIntegerField(default=0)
 
+	# Per-line expert job / FIFO queue
+	assigned_expert = models.ForeignKey(
+		settings.AUTH_USER_MODEL,
+		on_delete=models.SET_NULL,
+		null=True,
+		blank=True,
+		related_name="assigned_order_items",
+	)
+	assigned_at = models.DateTimeField(null=True, blank=True)
+	queue_entered_at = models.DateTimeField(null=True, blank=True)
+	production_days_base = models.PositiveIntegerField(null=True, blank=True)
+	production_days_override = models.PositiveIntegerField(null=True, blank=True)
+	estimated_ready_at = models.DateField(null=True, blank=True)
+	queue_position = models.PositiveIntegerField(null=True, blank=True)
+	estimated_completion_days = models.PositiveIntegerField(null=True, blank=True)
+	expert_started_at = models.DateTimeField(null=True, blank=True)
+	expert_completed_at = models.DateTimeField(null=True, blank=True)
+
+	class Meta:
+		indexes = [
+			models.Index(fields=["assigned_expert", "queue_entered_at"]),
+			models.Index(fields=["assigned_expert", "queue_position"]),
+		]
+
 	def __str__(self):
-		return f"{self.product_name} x{self.quantity}"
+		size_bit = f" ({self.size})" if self.size else ""
+		return f"{self.product_name}{size_bit} x{self.quantity}"
+
+	@property
+	def production_status(self):
+		order = self.order
+		if order.status == Order.Status.CANCELLED:
+			return "not_started"
+		if self.expert_completed_at or order.status in {
+			Order.Status.DELIVERED,
+			Order.Status.COMPLETED,
+		}:
+			return "completed"
+		if self.expert_started_at:
+			return "in_progress"
+		return "not_started"
+
+	@property
+	def effective_production_days(self):
+		"""Job length for queue math: override → base → product → default 14."""
+		if self.production_days_override is not None:
+			return self.production_days_override
+		if self.production_days_base is not None:
+			return self.production_days_base
+		if self.product_id and self.product is not None:
+			days = int(self.product.production_days or 0)
+			if days > 0:
+				return days
+		return 14
+
+	@property
+	def estimated_days_remaining(self):
+		from django.utils import timezone
+
+		if not self.estimated_ready_at:
+			return None
+		delta = (self.estimated_ready_at - timezone.localdate()).days
+		return max(0, delta)
 
 
 class PaymentProof(models.Model):
