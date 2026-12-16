@@ -144,13 +144,17 @@ ASGI_APPLICATION = "config.asgi.application"
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 
 if DATABASE_URL:
-	DATABASES = {
-		"default": dj_database_url.parse(
-			DATABASE_URL,
-			conn_max_age=600,
-			conn_health_checks=True,
-		)
-	}
+	# Supabase session poolers cap clients tightly; persistent Django connections
+	# (conn_max_age>0) exhaust the pool and make list endpoints look "empty".
+	_db = dj_database_url.parse(
+		DATABASE_URL,
+		conn_max_age=0,
+		conn_health_checks=True,
+	)
+	_db.setdefault("OPTIONS", {})
+	# Fail fast instead of hanging the admin UI when the pool is saturated.
+	_db["OPTIONS"].setdefault("connect_timeout", 10)
+	DATABASES = {"default": _db}
 else:
 	DATABASES = {
 		"default": {
