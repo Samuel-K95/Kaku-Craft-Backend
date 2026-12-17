@@ -3,6 +3,7 @@ Django settings for config project.
 """
 
 import os
+import sys
 from pathlib import Path
 from datetime import timedelta
 from importlib.util import find_spec
@@ -142,6 +143,15 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
+
+# pytest-django imports settings before the root conftest runs, so the suite must
+# opt out of the shared remote database here (opt back in with PYTEST_USE_DATABASE_URL=1).
+if "pytest" in sys.modules and os.getenv("PYTEST_USE_DATABASE_URL", "").lower() not in {
+	"1",
+	"true",
+	"yes",
+}:
+	DATABASE_URL = ""
 
 if DATABASE_URL:
 	# Supabase session poolers cap clients tightly; persistent Django connections

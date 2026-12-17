@@ -53,6 +53,8 @@ class ProductSerializer(serializers.ModelSerializer):
     category_slug = serializers.CharField(source="category.slug", read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
     size_variants = ProductSizeVariantSerializer(many=True, read_only=True)
+    sale_price = serializers.SerializerMethodField()
+    discount = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -65,6 +67,8 @@ class ProductSerializer(serializers.ModelSerializer):
             "slug",
             "description",
             "price",
+            "sale_price",
+            "discount",
             "size",
             "stock_quantity",
             "production_days",
@@ -80,6 +84,20 @@ class ProductSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "slug", "sold_count", "created_at", "updated_at"]
+
+    def _sale(self, obj):
+        from discounts.services import discount_index_from_context
+
+        return discount_index_from_context(self.context).sale_price(obj)
+
+    def get_sale_price(self, obj):
+        return str(self._sale(obj)[0])
+
+    def get_discount(self, obj):
+        from discounts.serializers import ProductDiscountSerializer
+
+        discount = self._sale(obj)[1]
+        return ProductDiscountSerializer(discount).data if discount else None
 
 
 class ProductWriteSerializer(serializers.ModelSerializer):

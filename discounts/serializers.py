@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from products.models import Product
+from products.models import Category, Product
 
 from .models import Discount
 
@@ -12,70 +12,60 @@ class DiscountSerializer(serializers.ModelSerializer):
         queryset=Product.objects.all(),
         required=False,
     )
+    category_ids = serializers.PrimaryKeyRelatedField(
+        source="categories",
+        many=True,
+        queryset=Category.objects.all(),
+        required=False,
+    )
+    status = serializers.CharField(read_only=True)
 
     class Meta:
         model = Discount
         fields = [
             "id",
             "name",
-            "code",
-            "discount_type",
-            "value",
+            "percent",
             "applies_to_all",
             "product_ids",
+            "category_ids",
             "starts_at",
             "ends_at",
             "is_active",
-            "max_uses",
-            "times_used",
+            "status",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "times_used", "created_at", "updated_at"]
+        read_only_fields = ["id", "status", "created_at", "updated_at"]
 
     def validate(self, attrs):
-        discount_type = attrs.get("discount_type", getattr(self.instance, "discount_type", None))
-        value = attrs.get("value", getattr(self.instance, "value", None))
-        starts_at = attrs.get("starts_at", getattr(self.instance, "starts_at", None))
-        ends_at = attrs.get("ends_at", getattr(self.instance, "ends_at", None))
-        if value is not None and value <= 0:
-            raise serializers.ValidationError({"value": "Value must be greater than zero."})
-        if discount_type == Discount.DiscountType.PERCENT and value is not None and value > 100:
-            raise serializers.ValidationError({"value": "Percent cannot exceed 100."})
-        if discount_type == Discount.DiscountType.AMOUNT and value is not None and value > 1_000_000:
-            raise serializers.ValidationError({"value": "Fixed amount cannot exceed 1,000,000 ETB."})
-        # Free / near-free codes must be usage-capped to prevent inventory drain.
-        max_uses = attrs.get("max_uses", getattr(self.instance, "max_uses", None))
-        if (
-            discount_type == Discount.DiscountType.PERCENT
-            and value is not None
-            and value >= 100
-            and max_uses is None
-        ):
-            raise serializers.ValidationError(
-                {"max_uses": "100% discount codes require a max_uses cap."}
-            )
-        if starts_at and ends_at and ends_at < starts_at:
+        instance = self.instance
+        starts_at = attrs.get("starts_at", getattr(instance, "starts_at", None))
+        ends_at = attrs.get("ends_at", getattr(instance, "ends_at", None))
+        if starts_at and ends_at and ends_at <= starts_at:
             raise serializers.ValidationError({"ends_at": "End must be after start."})
+
+        applies_to_all = attrs.get("applies_to_all", getattr(instance, "applies_to_all", False))
+        products = attrs.get("products")
+        categories = attrs.get("categories")
+        if products is None and instance is not None:
+            products = list(instance.products.all())
+        if categories is None and instance is not None:
+            categories = list(instance.categories.all())
+        if not applies_to_all and not products and not categories:
+            raise serializers.ValidationError(
+                {"scope": "Choose products or categories, or apply to the whole catalog."}
+            )
+        if applies_to_all:
+            attrs["products"] = []
+            attrs["categories"] = []
         return attrs
 
 
-class DiscountValidateSerializer(serializers.Serializer):
-    code = serializers.CharField()
-    product_ids = serializers.ListField(
-        child=serializers.IntegerField(), required=False, default=list
-    )
-    quantities = serializers.ListField(
-        child=serializers.IntegerField(min_value=1), required=False, default=list
-    )
+class ProductDiscountSerializer(serializers.Serializer):
+    """Sale info embedded on products/cart lines; null when no sale applies."""
 
-
-class DiscountPreviewSerializer(serializers.Serializer):
-    code = serializers.CharField()
+    id = serializers.IntegerField()
     name = serializers.CharField()
-    discount_type = serializers.CharField()
-    value = serializers.DecimalField(max_digits=12, decimal_places=2)
-    valid = serializers.BooleanField(required=False)
-    subtotal = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
-    savings = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
-    total = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
+    percent = serializers.DecimalField(max_digits=5, decimal_places=2)
+    ends_at = serializers.DateTimeField()

@@ -1,68 +1,80 @@
 from decimal import Decimal
 
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
 
 from .models import Discount
 
-
-def get_active_discount(code: str) -> Discount:
-    code = (code or "").strip()
-    if not code:
-        raise ValidationError({"discount_code": "Discount code is required."})
-    try:
-        discount = Discount.objects.prefetch_related("products").get(code__iexact=code)
-    except Discount.DoesNotExist as exc:
-        raise ValidationError({"discount_code": "Invalid discount code."}) from exc
-    now = timezone.now()
-    if not discount.is_active or not (discount.starts_at <= now <= discount.ends_at):
-        raise ValidationError({"discount_code": "This discount is not active."})
-    if discount.max_uses is not None and discount.times_used >= discount.max_uses:
-        raise ValidationError({"discount_code": "This discount has reached its usage limit."})
-    return discount
+CENT = Decimal("0.01")
 
 
-def redeem_discount(discount: Discount) -> None:
-    """Increment usage under row lock; raise if the cap was hit in a race."""
-    from django.db import transaction
+def running_discounts(now=None) -> list[Discount]:
+    now = now or timezone.now()
+    return list(
+        Discount.objects.filter(is_active=True, starts_at__lte=now, ends_at__gte=now)
+        .prefetch_related("products", "categories")
+        .order_by("ends_at", "pk")
+    )
 
-    with transaction.atomic():
-        locked = Discount.objects.select_for_update().get(pk=discount.pk)
-        if locked.max_uses is not None and locked.times_used >= locked.max_uses:
-            raise ValidationError(
-                {"discount_code": "This discount has reached its usage limit."}
+
+def apply_percent(price: Decimal, percent: Decimal) -> Decimal:
+    return (Decimal(price) * (Decimal("100") - Decimal(percent)) / Decimal("100")).quantize(CENT)
+
+
+class DiscountIndex:
+    """Running discounts, resolved per product. Build once per request / order."""
+
+    def __init__(self, discounts: list[Discount]):
+        self._rows = [
+            (
+                d,
+                d.applies_to_all,
+                {p.pk for p in d.products.all()},
+                {c.pk for c in d.categories.all()},
             )
-        locked.times_used += 1
-        locked.save(update_fields=["times_used", "updated_at"])
-        discount.times_used = locked.times_used
+            for d in discounts
+        ]
+
+    def best_for(self, product) -> Discount | None:
+        """Highest percent wins; ties go to the sale ending soonest."""
+        best = None
+        for discount, applies_to_all, product_ids, category_ids in self._rows:
+            if not (
+                applies_to_all
+                or product.pk in product_ids
+                or product.category_id in category_ids
+            ):
+                continue
+            if best is None or discount.percent > best.percent:
+                best = discount
+        return best
+
+    def sale_price(self, product) -> tuple[Decimal, Discount | None]:
+        discount = self.best_for(product)
+        if discount is None:
+            return Decimal(product.price).quantize(CENT), None
+        return apply_percent(product.price, discount.percent), discount
+
+    def discounted_product_filter(self):
+        """Q object matching every product covered by a running discount (None = no sale)."""
+        from django.db.models import Q
+
+        if any(applies_to_all for _, applies_to_all, _, _ in self._rows):
+            return Q()
+        product_ids = set().union(*(ids for _, _, ids, _ in self._rows)) if self._rows else set()
+        category_ids = set().union(*(ids for _, _, _, ids in self._rows)) if self._rows else set()
+        if not product_ids and not category_ids:
+            return None
+        return Q(pk__in=product_ids) | Q(category_id__in=category_ids)
 
 
-def compute_line_discount(discount: Discount, unit_price: Decimal, product_id: int) -> Decimal:
-    if not discount.applies_to_product(product_id):
-        return Decimal("0.00")
-    if discount.discount_type == Discount.DiscountType.PERCENT:
-        return (unit_price * discount.value / Decimal("100")).quantize(Decimal("0.01"))
-    return min(unit_price, discount.value).quantize(Decimal("0.01"))
+def build_discount_index(now=None) -> DiscountIndex:
+    return DiscountIndex(running_discounts(now))
 
 
-def preview_discount(discount: Discount, lines: list[tuple[int, Decimal, int]]) -> dict:
-    """
-    lines: list of (product_id, unit_price, quantity)
-    """
-    subtotal = Decimal("0.00")
-    savings = Decimal("0.00")
-    for product_id, unit_price, qty in lines:
-        line = unit_price * qty
-        subtotal += line
-        per_unit = compute_line_discount(discount, unit_price, product_id)
-        savings += per_unit * qty
-    savings = min(savings, subtotal).quantize(Decimal("0.01"))
-    return {
-        "code": discount.code,
-        "name": discount.name,
-        "discount_type": discount.discount_type,
-        "value": discount.value,
-        "subtotal": subtotal,
-        "savings": savings,
-        "total": (subtotal - savings).quantize(Decimal("0.01")),
-    }
+def discount_index_from_context(context: dict) -> DiscountIndex:
+    """Share one index across a serializer tree (list views, nested carts)."""
+    index = context.get("discount_index")
+    if index is None:
+        index = build_discount_index()
+        context["discount_index"] = index
+    return index

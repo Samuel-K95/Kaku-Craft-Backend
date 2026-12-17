@@ -1,16 +1,14 @@
 from rest_framework.permissions import BasePermission
 
-ADMIN_ROLES = {"admin", "super_admin", "system_admin"}
+ADMIN_ROLES = {"admin", "super_admin"}
 EXPERT_ROLES = {"expert"}
 
 # Higher number = more privileged. Used for manage/impersonate hierarchy checks.
 ROLE_RANK = {
-    "user": 0,
     "customer": 0,
     "expert": 1,
     "admin": 2,
     "super_admin": 3,
-    "system_admin": 4,
 }
 
 

@@ -3,6 +3,19 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils.text import slugify
 
+# Apparel that uses garment sizes. Bags, dolls, blankets, etc. do not.
+CLOTHING_CATEGORY_SLUGS = frozenset(
+	{
+		"cardigans",
+		"sweaters",
+		"beanies",
+		"scarves",
+		"gloves",
+		"socks",
+		"baby",
+	}
+)
+
 
 def validate_social_links(value):
 	if value is None:
