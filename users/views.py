@@ -69,13 +69,13 @@ class AdminUserListView(generics.ListAPIView):
 		search = self.request.query_params.get("search")
 		if role:
 			if role == "admin":
-				qs = qs.filter(role__in=["admin", "super_admin", "system_admin"])
-			elif role == "customer":
-				qs = qs.filter(role__in=["customer", "user"])
+				qs = qs.filter(role__in=["admin", "super_admin"])
 			else:
 				qs = qs.filter(role=role)
 		if search:
-			qs = qs.filter(Q(email__icontains=search) | Q(full_name__icontains=search))
+			qs = qs.filter(
+				Q(email__icontains=search) | Q(full_name__icontains=search) | Q(phone__icontains=search)
+			)
 		return qs
 
 
@@ -91,15 +91,15 @@ class ImpersonateView(APIView):
 	POST /api/users/auth/impersonate/
 	Body: { "target_email": "someone@example.com" }
 
-	Requires role=system_admin AND can_impersonate=True.
-	Cannot impersonate other system_admin / can_impersonate accounts.
+	Requires role=super_admin AND can_impersonate=True.
+	Cannot impersonate admin / can_impersonate accounts.
 	"""
 
 	permission_classes = [permissions.IsAuthenticated]
 
 	def post(self, request, *args, **kwargs):
 		actor = request.user
-		if getattr(actor, "role", None) != User.Role.SYSTEM_ADMIN or not getattr(
+		if getattr(actor, "role", None) != User.Role.SUPER_ADMIN or not getattr(
 			actor, "can_impersonate", False
 		):
 			return Response(
@@ -126,7 +126,6 @@ class ImpersonateView(APIView):
 
 		if (
 			target.role in ADMIN_ROLES
-			or target.role == User.Role.SYSTEM_ADMIN
 			or getattr(target, "can_impersonate", False)
 		):
 			return Response(

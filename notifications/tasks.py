@@ -32,7 +32,7 @@ def _run_email_send(user_id=None, event="", title="", body="", payload=None):
 
 	User = get_user_model()
 	user = User.objects.filter(pk=user_id).first()
-	if not user or not user.email:
+	if not user or not user.email or user.has_placeholder_email:
 		return {"sent": False, "reason": "no_email"}
 
 	try:

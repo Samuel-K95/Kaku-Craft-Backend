@@ -11,8 +11,8 @@ User = get_user_model()
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ["id", "email", "full_name", "role", "profile_picture", "date_joined"]
-        read_only_fields = ["id", "role", "date_joined"]
+        fields = ["id", "email", "full_name", "phone", "role", "profile_picture", "date_joined", "can_impersonate"]
+        read_only_fields = ["id", "role", "date_joined", "can_impersonate"]
 
 
 class AdminUserSerializer(serializers.ModelSerializer):
@@ -24,10 +24,20 @@ class AdminUserSerializer(serializers.ModelSerializer):
             "full_name",
             "role",
             "profile_picture",
+            "phone",
+            "has_placeholder_email",
             "is_active",
             "date_joined",
         ]
-        read_only_fields = ["id", "email", "full_name", "profile_picture", "date_joined"]
+        read_only_fields = [
+            "id",
+            "email",
+            "full_name",
+            "profile_picture",
+            "phone",
+            "has_placeholder_email",
+            "date_joined",
+        ]
 
     def validate(self, attrs):
         request = self.context.get("request")
@@ -61,11 +71,7 @@ class AdminUserSerializer(serializers.ModelSerializer):
             # Plain admins may only manage customer/expert roles.
             if actor.role == User.Role.ADMIN and new_role in ADMIN_ROLES:
                 raise serializers.ValidationError(
-                    {"role": "Only super_admin or system_admin can assign admin roles."}
-                )
-            if new_role == User.Role.SYSTEM_ADMIN and actor.role != User.Role.SYSTEM_ADMIN:
-                raise serializers.ValidationError(
-                    {"role": "Only system_admin can assign the system_admin role."}
+                    {"role": "Only super_admin can assign admin roles."}
                 )
 
         if "is_active" in attrs and target_rank >= actor_rank:
@@ -102,12 +108,10 @@ class RegisterSerializer(serializers.ModelSerializer):
             return value
 
         actor_role = request.user.role
-        if actor_role in {User.Role.SUPER_ADMIN, User.Role.SYSTEM_ADMIN}:
-            if value == User.Role.SYSTEM_ADMIN and actor_role != User.Role.SYSTEM_ADMIN:
-                raise serializers.ValidationError("Only system_admin can create system_admin accounts.")
+        if actor_role == User.Role.SUPER_ADMIN:
             return value
 
-        if actor_role == User.Role.ADMIN and value in {User.Role.CUSTOMER, User.Role.USER, User.Role.EXPERT}:
+        if actor_role == User.Role.ADMIN and value in {User.Role.CUSTOMER, User.Role.EXPERT}:
             return value
 
         raise serializers.ValidationError("You do not have permission to create this role.")

@@ -2,7 +2,7 @@
 Management command: seed_users
 -------------------------------
 Creates one seeded account per role if it doesn't already exist.
-Also ensures the system_admin account has can_impersonate=True.
+Also ensures the super_admin account has can_impersonate=True.
 
 Usage:
     python manage.py seed_users
@@ -15,15 +15,6 @@ from django.core.management.base import BaseCommand
 User = get_user_model()
 
 SEED_ACCOUNTS = [
-    {
-        "email": "user@kakucraft.com",
-        "full_name": "Demo User",
-        "password": "KakuUser2024!",
-        "role": "user",
-        "is_staff": False,
-        "is_superuser": False,
-        "can_impersonate": False,
-    },
     {
         "email": "customer@kakucraft.com",
         "full_name": "Demo Customer",
@@ -58,22 +49,13 @@ SEED_ACCOUNTS = [
         "role": "super_admin",
         "is_staff": True,
         "is_superuser": True,
-        "can_impersonate": False,
-    },
-    {
-        "email": "system@kakucraft.com",
-        "full_name": "System Admin",
-        "password": "KakuSystem2024!",
-        "role": "system_admin",
-        "is_staff": True,
-        "is_superuser": True,
-        "can_impersonate": True,  # <-- can sign in as any user
+        "can_impersonate": True,  # <-- can sign in as any non-admin user
     },
 ]
 
 
 class Command(BaseCommand):
-    help = "Seed one account per role (user, customer, expert, admin, super_admin, system_admin)."
+    help = "Seed one account per role (customer, expert, admin, super_admin)."
 
     def add_arguments(self, parser):
         parser.add_argument(

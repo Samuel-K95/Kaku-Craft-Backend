@@ -2,6 +2,10 @@ from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.db import models
 
+# Admin-created customers without a real email get an address on this domain;
+# nothing is ever delivered to it.
+PLACEHOLDER_EMAIL_DOMAIN = "offline.kakucraft.local"
+
 
 class UserManager(BaseUserManager):
 	def create_user(self, email, password=None, role=None, **extra_fields):
@@ -12,7 +16,7 @@ class UserManager(BaseUserManager):
 		extra_fields.setdefault("is_active", True)
 		role = role or User.Role.CUSTOMER
 
-		if role in [User.Role.ADMIN, User.Role.SUPER_ADMIN, User.Role.SYSTEM_ADMIN]:
+		if role in [User.Role.ADMIN, User.Role.SUPER_ADMIN]:
 			extra_fields.setdefault("is_staff", True)
 
 		user = self.model(email=email, role=role, **extra_fields)
@@ -34,15 +38,14 @@ class UserManager(BaseUserManager):
 
 class User(AbstractBaseUser, PermissionsMixin):
 	class Role(models.TextChoices):
-		USER = "user", "User"
 		CUSTOMER = "customer", "Customer"
 		EXPERT = "expert", "Expert"
 		ADMIN = "admin", "Admin"
 		SUPER_ADMIN = "super_admin", "Super Admin"
-		SYSTEM_ADMIN = "system_admin", "System Admin"
 
 	email = models.EmailField(unique=True)
 	full_name = models.CharField(max_length=255)
+	phone = models.CharField(max_length=32, blank=True, default="")
 	profile_picture = models.ImageField(upload_to="profile_pictures/", blank=True, null=True)
 	role = models.CharField(max_length=20, choices=Role.choices, default=Role.CUSTOMER)
 	is_active = models.BooleanField(default=True)
@@ -57,3 +60,7 @@ class User(AbstractBaseUser, PermissionsMixin):
 
 	def __str__(self):
 		return self.email
+
+	@property
+	def has_placeholder_email(self) -> bool:
+		return self.email.lower().endswith(f"@{PLACEHOLDER_EMAIL_DOMAIN}")
