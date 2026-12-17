@@ -107,6 +107,19 @@ def test_public_products_list_returns_only_active_products(api_client, product_d
 
 
 @pytest.mark.django_db
+def test_admin_can_filter_products_by_is_active(api_client, admin_user, product_data):
+	api_client.force_authenticate(user=admin_user)
+
+	inactive = api_client.get(reverse("products:products-list"), {"is_active": "false"})
+	assert inactive.status_code == status.HTTP_200_OK
+	assert [item["name"] for item in inactive.data] == ["Draft Product"]
+
+	active = api_client.get(reverse("products:products-list"), {"is_active": "true"})
+	assert active.status_code == status.HTTP_200_OK
+	assert {item["name"] for item in active.data} == {"Crochet Bear", "Crochet Doll"}
+
+
+@pytest.mark.django_db
 def test_product_filters_by_category_price_search_and_ordering(api_client, product_data):
 	dolls = product_data["categories"][1]
 

@@ -226,6 +226,17 @@ class ProductViewSet(viewsets.ModelViewSet):
 			sale_filter = build_discount_index().discounted_product_filter()
 			queryset = queryset.filter(sale_filter) if sale_filter is not None else queryset.none()
 
+		# Admin catalog: optional active/inactive filter (public list already forces is_active=True).
+		is_active = params.get("is_active")
+		if is_active is not None and str(is_active).strip() != "":
+			flag = str(is_active).strip().lower()
+			if flag in {"1", "true", "yes"}:
+				queryset = queryset.filter(is_active=True)
+			elif flag in {"0", "false", "no"}:
+				queryset = queryset.filter(is_active=False)
+			else:
+				raise ValidationError({"is_active": "Must be true or false."})
+
 		ordering = params.get("ordering")
 		if ordering == "price":
 			queryset = queryset.order_by("price")
