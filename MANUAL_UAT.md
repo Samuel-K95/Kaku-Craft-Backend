@@ -22,7 +22,7 @@
 3. Use **3 browsers / profiles** (or private windows) so sessions don’t collide:
    - A: customer
    - B: expert
-   - C: admin / system admin
+   - C: admin / super admin
 4. Have 1–2 small PNG screenshots ready (payment “proof”).
 5. Catalog ready: ≥1 in-stock product, ≥1 MTO (`stock 0`), optional size variants.
 
@@ -34,7 +34,6 @@
 | Expert | `expert@kakucraft.com` | `KakuExpert2024!` |
 | Admin | `admin@kakucraft.com` | `KakuAdmin2024!` |
 | Super admin | `superadmin@kakucraft.com` | `KakuSuperAdmin2024!` |
-| System admin | `system@kakucraft.com` | `KakuSystem2024!` |
 
 ---
 
@@ -170,14 +169,14 @@ Use admin or super_admin.
 
 ---
 
-## 6. System admin — impersonation
+## 6. Super admin — impersonation
 
 | # | Step | Result | Notes |
 |---|------|--------|-------|
-| 6.1 | Sign in as `system@kakucraft.com` | ☐ Pass ☐ Fail ☐ Blocked | |
+| 6.1 | Sign in as `superadmin@kakucraft.com` | ☐ Pass ☐ Fail ☐ Blocked | |
 | 6.2 | Impersonate **customer** → UI acts as customer | ☐ Pass ☐ Fail ☐ Blocked | |
-| 6.3 | Stop impersonation → returns to system admin | ☐ Pass ☐ Fail ☐ Blocked | |
-| 6.4 | Impersonate **admin / expert / system** → blocked | ☐ Pass ☐ Fail ☐ Blocked | |
+| 6.3 | Stop impersonation → returns to super admin | ☐ Pass ☐ Fail ☐ Blocked | |
+| 6.4 | Impersonate **admin / super admin** → blocked | ☐ Pass ☐ Fail ☐ Blocked | |
 | 6.5 | Cookies swap cleanly (no leftover customer session after stop) | ☐ Pass ☐ Fail ☐ Blocked | |
 
 ---

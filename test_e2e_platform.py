@@ -156,29 +156,21 @@ def test_e2e_auth_catalog_cart_checkout_queue_review_messaging_cms(actors, catal
 	assert cart.status_code == status.HTTP_200_OK
 	assert cart.data["item_count"] == 2
 
-	# --- Discount validate ---
+	# --- Automatic sale shows up in the shop and cart ---
 	now = timezone.now()
 	Discount.objects.create(
 		name="E2E Ten",
-		code="e2e10",
-		discount_type=Discount.DiscountType.PERCENT,
-		value=Decimal("10"),
+		percent=Decimal("10"),
 		applies_to_all=True,
 		starts_at=now - timedelta(days=1),
 		ends_at=now + timedelta(days=30),
 		is_active=True,
 	)
-	discount = anon.post(
-		reverse("discounts:validate"),
-		{
-			"code": "e2e10",
-			"product_ids": [in_stock.id, preorder.id],
-			"quantities": [1, 1],
-		},
-		format="json",
-	)
-	assert discount.status_code == status.HTTP_200_OK
-	assert Decimal(str(discount.data["savings"])) > 0
+	listed = anon.get(reverse("products:products-detail", args=[in_stock.slug]))
+	assert listed.data["discount"]["percent"] == "10.00"
+	assert Decimal(listed.data["sale_price"]) < Decimal(listed.data["price"])
+	cart = buyer.get(reverse("orders:cart-detail"))
+	assert all(Decimal(i["unit_price"]) < Decimal(i["list_price"]) for i in cart.data["items"])
 
 	# --- Checkout order ---
 	order_res = buyer.post(
@@ -186,11 +178,11 @@ def test_e2e_auth_catalog_cart_checkout_queue_review_messaging_cms(actors, catal
 		{
 			"shipping_address": "E2E Customer — Bole, Addis Ababa",
 			"notes": "Contact: e2e.customer@example.com",
-			"discount_code": "e2e10",
 		},
 		format="json",
 	)
 	assert order_res.status_code == status.HTTP_201_CREATED
+	assert all(item["discount_percent"] == "10.00" for item in order_res.data["items"])
 	order_id = order_res.data["id"]
 	assert order_res.data["status"] == Order.Status.PENDING_PAYMENT
 	deposit = Decimal(order_res.data["deposit_required"])

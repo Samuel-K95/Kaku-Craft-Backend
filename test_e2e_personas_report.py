@@ -1,7 +1,7 @@
 """
 Comprehensive multi-persona E2E suite with step-level reporting.
 
-Personas: anonymous visitor, customer, expert, admin, system_admin.
+Personas: anonymous visitor, customer, expert, admin, super_admin.
 Writes Backend/e2e_persona_report.json after the full journey.
 """
 
@@ -40,7 +40,7 @@ class StepRecorder:
 			"customer": [],
 			"expert": [],
 			"admin": [],
-			"system_admin": [],
+			"super_admin": [],
 		}
 
 	def record(
@@ -164,11 +164,11 @@ def world(db):
 		password="StrongPass!234",
 		role=User.Role.ADMIN,
 	)
-	system_admin = User.objects.create_user(
-		email="persona.sysadmin@example.com",
-		full_name="Persona System Admin",
+	super_admin = User.objects.create_user(
+		email="persona.superadmin@example.com",
+		full_name="Persona Super Admin",
 		password="StrongPass!234",
-		role=User.Role.SYSTEM_ADMIN,
+		role=User.Role.SUPER_ADMIN,
 		can_impersonate=True,
 	)
 	category = Category.objects.create(name="Persona Knit", is_active=True)
@@ -197,21 +197,18 @@ def world(db):
 	now = timezone.now()
 	discount = Discount.objects.create(
 		name="Persona Ten",
-		code="PERSONA10",
-		discount_type=Discount.DiscountType.PERCENT,
-		value=Decimal("10"),
+		percent=Decimal("10"),
 		applies_to_all=True,
 		starts_at=now - timedelta(days=1),
 		ends_at=now + timedelta(days=30),
 		is_active=True,
-		max_uses=50,
 	)
 	return {
 		"customer": customer,
 		"expert": expert,
 		"expert2": expert2,
 		"admin": admin,
-		"system_admin": system_admin,
+		"super_admin": super_admin,
 		"category": category,
 		"in_stock": in_stock,
 		"mto": mto,
@@ -225,7 +222,7 @@ def test_e2e_all_personas_full_matrix(world, R):
 	expert = world["expert"]
 	expert2 = world["expert2"]
 	admin = world["admin"]
-	system_admin = world["system_admin"]
+	super_admin = world["super_admin"]
 	in_stock = world["in_stock"]
 	mto = world["mto"]
 	anon = _client()
@@ -233,7 +230,7 @@ def test_e2e_all_personas_full_matrix(world, R):
 	expert_c = _client(expert)
 	expert2_c = _client(expert2)
 	admin_c = _client(admin)
-	sys_c = _client(system_admin)
+	super_c = _client(super_admin)
 
 	try:
 		# ─── ANONYMOUS ─────────────────────────────────────────────
@@ -404,16 +401,14 @@ def test_e2e_all_personas_full_matrix(world, R):
 		)
 		stock_before = Product.objects.get(pk=in_stock.id).stock_quantity
 
-		disc = buyer.post(
-			reverse("discounts:validate"),
-			{
-				"code": "PERSONA10",
-				"product_ids": [in_stock.id, mto.id],
-				"quantities": [1, 1],
-			},
-			format="json",
+		cart_res = buyer.get(reverse("orders:cart-detail"))
+		R.assert_true(
+			"customer",
+			"discount",
+			"sale_applied_in_cart",
+			all(i["discount_percent"] == "10.00" for i in cart_res.data["items"]),
+			detail=str([i["discount_percent"] for i in cart_res.data["items"]]),
 		)
-		R.assert_status("customer", "discount", "validate_PERSONA10", disc, 200)
 
 		sc = "checkout_deposit"
 		order_res = buyer.post(
@@ -421,7 +416,6 @@ def test_e2e_all_personas_full_matrix(world, R):
 			{
 				"shipping_address": "Persona Customer — Bole",
 				"notes": "Contact: persona.customer@example.com",
-				"discount_code": "PERSONA10",
 			},
 			format="json",
 		)
@@ -710,6 +704,37 @@ def test_e2e_all_personas_full_matrix(world, R):
 			format="json",
 		)
 		R.assert_status("expert", "desk", "complete_job", done, 200)
+
+		# The order is delivered only once every line is finished.
+		other_item_ids = [
+			row["id"] for row in order_detail.data["items"] if row["id"] != item_id
+		]
+		if other_item_ids:
+			partial = buyer.get(reverse("orders:order-detail", kwargs={"pk": order_id}))
+			R.assert_true(
+				"expert",
+				"desk",
+				"not_delivered_with_open_lines",
+				partial.data.get("status") == Order.Status.IN_PROGRESS,
+				detail=str(partial.data.get("status")),
+			)
+		for other_id in other_item_ids:
+			admin_c.post(
+				reverse("orders:assign-item-expert", kwargs={"item_id": other_id}),
+				{"expert_id": expert.id},
+				format="json",
+			)
+			expert_c.post(
+				reverse("orders:expert-item-start", kwargs={"item_id": other_id}),
+				{"days": 3},
+				format="json",
+			)
+			expert_c.post(
+				reverse("orders:expert-item-complete", kwargs={"item_id": other_id}),
+				{},
+				format="json",
+			)
+
 		order_after = buyer.get(reverse("orders:order-detail", kwargs={"pk": order_id}))
 		R.assert_true(
 			"expert",
@@ -717,10 +742,11 @@ def test_e2e_all_personas_full_matrix(world, R):
 			"delivered_after_complete",
 			order_after.data.get("status")
 			in {Order.Status.DELIVERED, Order.Status.COMPLETED},
+			detail=str(order_after.data.get("status")),
 		)
 
 		# Remaining payment → completed
-		remaining = Decimal(done.data["remaining_amount"])
+		remaining = Decimal(order_after.data["remaining_amount"])
 		if remaining > 0:
 			rem = buyer.post(
 				reverse("orders:order-payment-proof-upload", kwargs={"order_id": order_id}),
@@ -952,69 +978,48 @@ def test_e2e_all_personas_full_matrix(world, R):
 		)
 		R.assert_status("admin", sc, "custom_completed", finish, 200)
 
-		# ─── SYSTEM ADMIN IMPERSONATION ────────────────────────────
+		# ─── SUPER ADMIN IMPERSONATION ────────────────────────────
 		sc = "impersonation"
-		imp_admin = sys_c.post(
+		imp_admin = super_c.post(
 			reverse("users:impersonate"),
 			{"target_email": admin.email},
 			format="json",
 		)
 		R.assert_status(
-			"system_admin",
+			"super_admin",
 			sc,
 			"cannot_impersonate_admin",
 			imp_admin,
 			403,
 		)
-		imp_ok = sys_c.post(
+		imp_ok = super_c.post(
 			reverse("users:impersonate"),
 			{"target_email": customer.email},
 			format="json",
 		)
-		R.assert_status("system_admin", sc, "impersonate_customer", imp_ok, 200)
+		R.assert_status("super_admin", sc, "impersonate_customer", imp_ok, 200)
 		R.assert_true(
-			"system_admin",
+			"super_admin",
 			sc,
 			"impersonate_returns_tokens",
 			"access" in imp_ok.data and "impersonating" in imp_ok.data,
 		)
 
-		# ─── DISCOUNT CAP / 100% REQUIRES MAX_USES ─────────────────
+		# ─── DISCOUNT GUARDS: no free sales ────────────────────────
 		sc = "discount_guards"
 		now = timezone.now()
-		bad = Discount(
-			name="Free forever",
-			code="FREE100",
-			discount_type=Discount.DiscountType.PERCENT,
-			value=Decimal("100"),
-			applies_to_all=True,
-			starts_at=now,
-			ends_at=now + timedelta(days=1),
-			is_active=True,
-			max_uses=None,
-		)
-		# Serializer validation path via admin API if available; else model clean
-		from discounts.serializers import DiscountSerializer
-
-		ser = DiscountSerializer(
-			data={
+		free = admin_c.post(
+			reverse("discounts:discount-list"),
+			{
 				"name": "Free forever",
-				"code": "FREE100",
-				"discount_type": "percent",
-				"value": "100",
+				"percent": "100",
 				"applies_to_all": True,
 				"starts_at": now.isoformat(),
 				"ends_at": (now + timedelta(days=1)).isoformat(),
-				"is_active": True,
-			}
+			},
+			format="json",
 		)
-		R.assert_true(
-			"admin",
-			sc,
-			"100pct_requires_max_uses",
-			not ser.is_valid(),
-			detail=str(ser.errors),
-		)
+		R.assert_status("admin", sc, "100pct_sale_rejected", free, 400)
 
 		# Expert cannot hit admin analytics
 		R.assert_status(
