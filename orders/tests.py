@@ -700,3 +700,274 @@ def test_expert_workload_serialized_shape(api_client, admin_user):
 		"projected_clear_date",
 		"total_production_days",
 	}
+
+
+@pytest.mark.django_db
+def test_admin_creates_order_for_new_offline_customer_with_payment(api_client, admin_user, product):
+	client = _auth(api_client, admin_user)
+	response = client.post(
+		reverse("orders:admin-create-order"),
+		{
+			"new_customer": {"full_name": "Phone Buyer", "phone": "+251911000111"},
+			"items": [
+				{"product_id": product.id, "quantity": 1},
+				{"product_id": product.id, "quantity": 1},
+			],
+			"channel": "phone",
+			"shipping_address": "Bole, Addis Ababa",
+			"payment": {"amount": "100.00", "method": "cash"},
+		},
+		format="json",
+	)
+	assert response.status_code == status.HTTP_201_CREATED, response.data
+
+	order = Order.objects.get(pk=response.data["id"])
+	assert order.channel == Order.Channel.PHONE
+	assert order.placed_by == admin_user
+	assert order.total_price == Decimal("200.00")
+	assert order.items.count() == 1  # duplicate lines merged
+	assert order.items.get().quantity == 2
+	assert order.amount_paid == Decimal("100.00")
+	assert order.status == Order.Status.PAYMENT_VERIFIED
+
+	customer = order.user
+	assert customer.role == User.Role.CUSTOMER
+	assert customer.phone == "+251911000111"
+	assert customer.has_placeholder_email
+	assert not customer.has_usable_password()
+	assert response.data["customer"]["email"] == ""
+
+	proof = order.payment_proofs.get()
+	assert proof.status == PaymentProof.VerificationStatus.APPROVED
+	assert proof.method == PaymentProof.Method.CASH
+	assert proof.reviewed_by == admin_user
+	assert not proof.image
+
+	product.refresh_from_db()
+	assert product.stock_quantity == 18
+
+
+@pytest.mark.django_db
+def test_admin_create_order_validation(api_client, admin_user, customer, product):
+	client = _auth(api_client, admin_user)
+	url = reverse("orders:admin-create-order")
+	line = [{"product_id": product.id, "quantity": 1}]
+
+	neither = client.post(url, {"items": line}, format="json")
+	assert neither.status_code == status.HTTP_400_BAD_REQUEST
+
+	dup_email = client.post(
+		url,
+		{"new_customer": {"full_name": "Dup", "email": customer.email}, "items": line},
+		format="json",
+	)
+	assert dup_email.status_code == status.HTTP_400_BAD_REQUEST
+	assert User.objects.filter(full_name="Dup").count() == 0
+
+	too_many = client.post(
+		url,
+		{"customer_id": customer.id, "items": [{"product_id": product.id, "quantity": 50}]},
+		format="json",
+	)
+	assert too_many.status_code == status.HTTP_400_BAD_REQUEST
+
+	overpay = client.post(
+		url,
+		{"customer_id": customer.id, "items": line, "payment": {"amount": "500.00"}},
+		format="json",
+	)
+	assert overpay.status_code == status.HTTP_400_BAD_REQUEST
+	assert not Order.objects.filter(user=customer).exists()
+
+
+@pytest.mark.django_db
+def test_admin_order_endpoints_require_admin(api_client, customer, product):
+	client = _auth(api_client, customer)
+	created = client.post(
+		reverse("orders:admin-create-order"),
+		{"customer_id": customer.id, "items": [{"product_id": product.id, "quantity": 1}]},
+		format="json",
+	)
+	assert created.status_code == status.HTTP_403_FORBIDDEN
+
+	order = Order.objects.create(user=customer, total_price=Decimal("100.00"))
+	paid = client.post(
+		reverse("orders:order-record-payment", kwargs={"order_id": order.id}),
+		{"amount": "100.00", "method": "cash"},
+		format="json",
+	)
+	assert paid.status_code == status.HTTP_403_FORBIDDEN
+
+
+@pytest.mark.django_db
+def test_record_payment_for_existing_customer_order(api_client, admin_user, customer, product):
+	client = _auth(api_client, admin_user)
+	created = client.post(
+		reverse("orders:admin-create-order"),
+		{
+			"customer_id": customer.id,
+			"items": [{"product_id": product.id, "quantity": 2}],
+			"channel": "instagram",
+		},
+		format="json",
+	)
+	assert created.status_code == status.HTTP_201_CREATED, created.data
+	order_id = created.data["id"]
+	assert created.data["status"] == Order.Status.PENDING_PAYMENT
+	assert created.data["customer"]["email"] == customer.email
+
+	url = reverse("orders:order-record-payment", kwargs={"order_id": order_id})
+	small = client.post(url, {"amount": "40.00", "method": "mobile_money"}, format="json")
+	assert small.status_code == status.HTTP_200_OK
+	assert small.data["status"] == Order.Status.PENDING_PAYMENT
+
+	deposit = client.post(url, {"amount": "60.00", "method": "bank_transfer"}, format="json")
+	assert deposit.data["status"] == Order.Status.PAYMENT_VERIFIED
+	assert deposit.data["has_minimum_deposit"] is True
+
+	over = client.post(url, {"amount": "150.00", "method": "cash"}, format="json")
+	assert over.status_code == status.HTTP_400_BAD_REQUEST
+
+	rest = client.post(url, {"amount": "100.00", "method": "cash"}, format="json")
+	assert rest.data["is_fully_paid"] is True
+
+	kinds = list(
+		PaymentProof.objects.filter(order_id=order_id).order_by("id").values_list("kind", flat=True)
+	)
+	assert kinds == [
+		PaymentProof.PaymentKind.DEPOSIT,
+		PaymentProof.PaymentKind.DEPOSIT,
+		PaymentProof.PaymentKind.REMAINING,
+	]
+
+
+@pytest.mark.django_db
+def test_customer_payment_proof_still_requires_image(api_client, customer, product):
+	order = Order.objects.create(user=customer, total_price=Decimal("100.00"))
+	client = _auth(api_client, customer)
+	response = client.post(
+		reverse("orders:order-payment-proof-upload", kwargs={"order_id": order.id}),
+		{"amount": "50.00", "kind": "deposit"},
+		format="multipart",
+	)
+	assert response.status_code == status.HTTP_400_BAD_REQUEST
+	assert "image" in response.data
+
+
+def _finish(expert_client, item_id):
+	expert_client.post(
+		reverse("orders:expert-item-start", kwargs={"item_id": item_id}), {"days": 3}, format="json"
+	)
+	return expert_client.post(
+		reverse("orders:expert-item-complete", kwargs={"item_id": item_id}), {}, format="json"
+	)
+
+
+@pytest.mark.django_db
+def test_expert_fee_set_at_assignment_and_paid_after_finish(
+	api_client, customer, admin_user, expert, product
+):
+	order, item = _paid_order(customer, product)
+	admin = _auth(api_client, admin_user)
+	res = admin.post(
+		reverse("orders:assign-item-expert", kwargs={"item_id": item.id}),
+		{"expert_id": expert.id, "expert_fee": "35.50"},
+		format="json",
+	)
+	assert res.status_code == status.HTTP_200_OK
+	assert res.data["expert_fee"] == "35.50"
+	assert res.data["expert_payout_status"] == "pending"
+
+	# Not finished yet: cannot pay.
+	early = admin.post(
+		reverse("orders:expert-payouts-mark-paid"), {"item_ids": [item.id]}, format="json"
+	)
+	assert early.status_code == status.HTTP_400_BAD_REQUEST
+
+	expert_client = _auth(APIClient(), expert)
+	assert _finish(expert_client, item.id).status_code == status.HTTP_200_OK
+
+	mine = expert_client.get(reverse("orders:expert-payouts"))
+	assert mine.status_code == status.HTTP_200_OK
+	assert mine.data["summary"]["due_total"] == "35.50"
+	assert "experts" not in mine.data
+
+	paid = admin.post(
+		reverse("orders:expert-payouts-mark-paid"),
+		{"item_ids": [item.id], "method": "mobile_money", "note": "telebirr 123"},
+		format="json",
+	)
+	assert paid.status_code == status.HTTP_200_OK
+	item.refresh_from_db()
+	assert item.expert_paid_at is not None
+	assert item.expert_paid_by_id == admin_user.id
+	assert item.expert_payment_method == "mobile_money"
+
+	# Paid lines lock the fee until marked unpaid.
+	locked = admin.patch(
+		reverse("orders:item-expert-fee", kwargs={"item_id": item.id}),
+		{"expert_fee": "40.00"},
+		format="json",
+	)
+	assert locked.status_code == status.HTTP_400_BAD_REQUEST
+
+	ledger = admin.get(reverse("orders:expert-payouts"), {"status": "paid"})
+	assert [row["id"] for row in ledger.data["results"]] == [item.id]
+	assert ledger.data["experts"][0]["paid_total"] == "35.50"
+
+	undo = admin.post(
+		reverse("orders:expert-payouts-mark-unpaid"), {"item_ids": [item.id]}, format="json"
+	)
+	assert undo.status_code == status.HTTP_200_OK
+	item.refresh_from_db()
+	assert item.expert_paid_at is None
+	assert item.expert_payout_status == "due"
+
+
+@pytest.mark.django_db
+def test_expert_fee_hidden_from_customers_and_other_experts_ledgers(
+	api_client, customer, admin_user, expert, product
+):
+	order, item = _paid_order(customer, product)
+	admin = _auth(api_client, admin_user)
+	_assign_item(admin, item.id, expert.id)
+	admin.patch(
+		reverse("orders:item-expert-fee", kwargs={"item_id": item.id}),
+		{"expert_fee": "20.00"},
+		format="json",
+	)
+
+	buyer = _auth(APIClient(), customer)
+	detail = buyer.get(reverse("orders:order-detail", kwargs={"pk": order.id}))
+	assert detail.status_code == status.HTTP_200_OK
+	assert "expert_fee" not in detail.data["items"][0]
+
+	other = User.objects.create_user(
+		email="expert2@example.com", full_name="Expert Two", password="StrongPass!234", role=User.Role.EXPERT
+	)
+	theirs = _auth(APIClient(), other).get(reverse("orders:expert-payouts"))
+	assert theirs.data["results"] == []
+	# Experts cannot peek at another expert by passing expert_id.
+	peek = _auth(APIClient(), other).get(reverse("orders:expert-payouts"), {"expert_id": expert.id})
+	assert peek.data["results"] == []
+
+	assert buyer.get(reverse("orders:expert-payouts")).status_code == status.HTTP_403_FORBIDDEN
+	assert (
+		_auth(APIClient(), expert)
+		.post(reverse("orders:expert-payouts-mark-paid"), {"item_ids": [item.id]}, format="json")
+		.status_code
+		== status.HTTP_403_FORBIDDEN
+	)
+
+
+@pytest.mark.django_db
+def test_mark_paid_rejects_lines_without_fee(api_client, customer, admin_user, expert, product):
+	order, item = _paid_order(customer, product)
+	admin = _auth(api_client, admin_user)
+	_assign_item(admin, item.id, expert.id)
+	_finish(_auth(APIClient(), expert), item.id)
+	item.refresh_from_db()
+	assert item.expert_payout_status == "unset"
+	res = admin.post(reverse("orders:expert-payouts-mark-paid"), {"item_ids": [item.id]}, format="json")
+	assert res.status_code == status.HTTP_400_BAD_REQUEST
+	assert "no fee" in str(res.data)

@@ -15,7 +15,13 @@ urlpatterns = [
 		name="experts-workload",
 	),
 	path("", views.OrderListCreateView.as_view(), name="order-list"),
+	path("admin-create/", views.AdminCreateOrderView.as_view(), name="admin-create-order"),
 	path("<int:pk>/", views.OrderDetailView.as_view(), name="order-detail"),
+	path(
+		"<int:order_id>/record-payment/",
+		views.AdminRecordPaymentView.as_view(),
+		name="order-record-payment",
+	),
 	path(
 		"<int:order_id>/payment-proofs/",
 		views.OrderPaymentProofUploadView.as_view(),
@@ -50,6 +56,22 @@ urlpatterns = [
 		"items/<int:item_id>/assign-expert/",
 		views.AssignItemExpertView.as_view(),
 		name="assign-item-expert",
+	),
+	path(
+		"items/<int:item_id>/expert-fee/",
+		views.ExpertFeeView.as_view(),
+		name="item-expert-fee",
+	),
+	path("expert-payouts/", views.ExpertPayoutListView.as_view(), name="expert-payouts"),
+	path(
+		"expert-payouts/mark-paid/",
+		views.ExpertPayoutMarkPaidView.as_view(),
+		name="expert-payouts-mark-paid",
+	),
+	path(
+		"expert-payouts/mark-unpaid/",
+		views.ExpertPayoutMarkUnpaidView.as_view(),
+		name="expert-payouts-mark-unpaid",
 	),
 	path(
 		"items/<int:item_id>/expert/start/",

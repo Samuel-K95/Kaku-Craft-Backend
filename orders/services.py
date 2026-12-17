@@ -4,7 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from products.models import Product
+from products.models import CLOTHING_CATEGORY_SLUGS, Product
 
 from .models import Cart, CartItem, CustomOrder, Order, OrderItem, PaymentProof
 
@@ -65,20 +65,6 @@ def _get_shoppable_product(product_id):
 		)
 	except Product.DoesNotExist as exc:
 		raise ValidationError({"product_id": "Product not found or unavailable."}) from exc
-
-
-# Apparel that uses garment sizes. Bags, dolls, blankets, etc. do not.
-CLOTHING_CATEGORY_SLUGS = frozenset(
-	{
-		"cardigans",
-		"sweaters",
-		"beanies",
-		"scarves",
-		"gloves",
-		"socks",
-		"baby",
-	}
-)
 
 
 def _normalize_size(size):
@@ -170,48 +156,160 @@ def add_to_cart(user, product_id, quantity=1, size=""):
 
 
 @transaction.atomic
-def create_order_from_cart(user, *, shipping_address="", notes="", discount_code=""):
+def create_order_from_cart(user, *, shipping_address="", notes=""):
 	cart, _ = Cart.objects.get_or_create(user=user)
 	cart = Cart.objects.select_for_update().get(pk=cart.pk)
 	items = list(cart.items.select_related("product").select_for_update())
 	if not items:
 		raise ValidationError({"cart": "Cart is empty."})
 
+	order = _create_order_from_lines(
+		user,
+		[(item.product_id, item.size or "", item.quantity) for item in items],
+		error_key="cart",
+		shipping_address=shipping_address,
+		notes=notes,
+	)
+	cart.items.all().delete()
+	return order
+
+
+def _merge_admin_lines(items):
+	"""Validate admin-entered lines and merge duplicates of the same product + size."""
+	merged = {}
+	for raw in items:
+		product = _get_shoppable_product(raw["product_id"])
+		size = _resolve_cart_size(product, raw.get("size", ""))
+		key = (product.pk, size)
+		merged[key] = merged.get(key, 0) + int(raw["quantity"])
+	return [(product_id, size, qty) for (product_id, size), qty in merged.items()]
+
+
+@transaction.atomic
+def create_admin_order(
+	customer,
+	items,
+	*,
+	placed_by,
+	channel=Order.Channel.PHONE,
+	shipping_address="",
+	notes="",
+	payment=None,
+):
+	"""Order entered by an admin for a customer (phone, social, walk-in...)."""
+	if not items:
+		raise ValidationError({"items": "Add at least one product."})
+	order = _create_order_from_lines(
+		customer,
+		_merge_admin_lines(items),
+		error_key="items",
+		shipping_address=shipping_address,
+		notes=notes,
+		channel=channel,
+		placed_by=placed_by,
+	)
+	if payment and payment.get("amount"):
+		record_admin_payment(
+			order,
+			amount=payment["amount"],
+			method=payment.get("method") or PaymentProof.Method.CASH,
+			note=payment.get("note", ""),
+			admin=placed_by,
+		)
+		order.refresh_from_db()
+	return order
+
+
+@transaction.atomic
+def record_admin_payment(order, *, amount, method, admin, note=""):
+	"""Payment an admin received directly; counted immediately, no review step."""
+	order = Order.objects.select_for_update().get(pk=order.pk)
+	if order.status == Order.Status.CANCELLED:
+		raise ValidationError({"status": "Cannot record a payment on a cancelled order."})
+	amount = Decimal(amount).quantize(Decimal("0.01"))
+	if amount <= 0:
+		raise ValidationError({"amount": "Amount must be greater than zero."})
+	remaining = order.remaining_amount.quantize(Decimal("0.01"))
+	if amount > remaining:
+		raise ValidationError({"amount": f"Amount cannot exceed remaining balance ({remaining})."})
+
+	if order.amount_paid <= 0 and amount >= order.total_price:
+		kind = PaymentProof.PaymentKind.FULL
+	elif not order.has_minimum_deposit:
+		kind = PaymentProof.PaymentKind.DEPOSIT
+	else:
+		kind = PaymentProof.PaymentKind.REMAINING
+	now = timezone.now()
+	proof = PaymentProof.objects.create(
+		order=order,
+		uploaded_by=admin,
+		amount=amount,
+		kind=kind,
+		method=method,
+		status=PaymentProof.VerificationStatus.APPROVED,
+		admin_note=note or "",
+		reviewed_by=admin,
+		reviewed_at=now,
+	)
+
+	order.amount_paid = (order.amount_paid + amount).quantize(Decimal("0.01"))
+	update_fields = ["amount_paid", "updated_at"]
+	if (
+		order.status in {Order.Status.PENDING_PAYMENT, Order.Status.PAYMENT_SUBMITTED}
+		and order.has_minimum_deposit
+	):
+		order.status = Order.Status.PAYMENT_VERIFIED
+		update_fields.append("status")
+	became_completed = False
+	if order.is_fully_paid and order.status == Order.Status.DELIVERED:
+		order.status = Order.Status.COMPLETED
+		update_fields.append("status")
+		became_completed = True
+	order.save(update_fields=update_fields)
+	if became_completed:
+		_bump_sold_counts(order)
+
+	from .queue import maybe_enter_queue_for_order, recompute_expert_queue
+
+	for expert_id in maybe_enter_queue_for_order(order):
+		recompute_expert_queue(expert_id)
+	return proof
+
+
+def _create_order_from_lines(
+	user,
+	lines,
+	*,
+	error_key,
+	shipping_address="",
+	notes="",
+	channel=Order.Channel.ONLINE,
+	placed_by=None,
+):
+	"""Price, stock-check and persist an order. ``lines`` = [(product_id, size, qty)]."""
 	# Lock product rows so parallel checkouts cannot oversell the same units.
-	product_ids = [item.product_id for item in items if item.product_id]
+	product_ids = [product_id for product_id, _, _ in lines if product_id]
 	locked = {
 		p.pk: p
 		for p in Product.objects.select_for_update().filter(pk__in=product_ids)
 	}
 
-	for item in items:
-		product = locked.get(item.product_id) or item.product
-		if not product.is_active or product.status not in SHOPPABLE_STATUSES:
-			raise ValidationError(
-				{"cart": f"Product '{product.name}' is no longer available."}
-			)
-		_assert_quantity_against_stock(product, item.quantity, size=item.size or "")
+	for product_id, size, quantity in lines:
+		product = locked.get(product_id)
+		if product is None or not product.is_active or product.status not in SHOPPABLE_STATUSES:
+			name = product.name if product else f"#{product_id}"
+			raise ValidationError({error_key: f"Product '{name}' is no longer available."})
+		_assert_quantity_against_stock(product, quantity, size=size)
 
-	discount = None
-	if discount_code:
-		from discounts.services import (
-			compute_line_discount,
-			get_active_discount,
-			redeem_discount,
-		)
+	from discounts.services import build_discount_index
 
-		discount = get_active_discount(discount_code)
-
+	discounts = build_discount_index()
 	order_items = []
 	total = Decimal("0.00")
-	for item in items:
-		product = locked.get(item.product_id) or item.product
-		unit = product.price
-		if discount:
-			unit = (unit - compute_line_discount(discount, unit, product.pk)).quantize(
-				Decimal("0.01")
-			)
-		line_total = (unit * item.quantity).quantize(Decimal("0.01"))
+	for product_id, size, quantity in lines:
+		product = locked[product_id]
+		unit, discount = discounts.sale_price(product)
+		line_total = (unit * quantity).quantize(Decimal("0.01"))
 		total += line_total
 		# ACTIVE with on-hand units = inventory-backed; OOS/zero = made-to-order.
 		stock_required = (
@@ -222,39 +320,29 @@ def create_order_from_cart(user, *, shipping_address="", notes="", discount_code
 				order=None,  # set after create
 				product=product,
 				product_name=product.name,
-				size=item.size or "",
+				size=size,
 				unit_price=unit,
-				quantity=item.quantity,
+				list_price=product.price,
+				discount_percent=discount.percent if discount else Decimal("0.00"),
+				discount_name=discount.name if discount else "",
+				quantity=quantity,
 				line_total=line_total,
 				stock_required=stock_required,
 			)
 		)
 
-	note_bits = [notes or ""]
-	if discount:
-		note_bits.append(f"Discount applied: {discount.code}")
-	# 100% discount / free order: skip payment gate and start production.
-	initial_status = Order.Status.PENDING_PAYMENT
-	initial_paid = Decimal("0.00")
-	if total <= 0:
-		initial_status = Order.Status.IN_PROGRESS
-		initial_paid = Decimal("0.00")
-
 	order = Order.objects.create(
 		user=user,
 		total_price=total,
-		amount_paid=initial_paid,
 		shipping_address=shipping_address or "",
-		notes="\n".join(b for b in note_bits if b).strip(),
-		status=initial_status,
+		notes=(notes or "").strip(),
+		channel=channel,
+		placed_by=placed_by,
 	)
 
 	for oi in order_items:
 		oi.order = order
 	OrderItem.objects.bulk_create(order_items)
-	cart.items.all().delete()
-	if discount:
-		redeem_discount(discount)
 	# Reserve inventory at checkout for stock-backed lines (restored on cancel).
 	_decrement_stock_for_order(order, mark_adjusted=True)
 	return order

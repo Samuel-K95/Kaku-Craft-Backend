@@ -1,7 +1,8 @@
+import uuid
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.db import models
+from django.db import models, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -25,7 +26,9 @@ from config.serializers import EmptySerializer
 
 from .serializers import (
 	AddToCartSerializer,
+	AdminCreateOrderSerializer,
 	AdminOrderStatusSerializer,
+	AdminPaymentSerializer,
 	AssignExpertSerializer,
 	CartItemSerializer,
 	CartSerializer,
@@ -37,8 +40,12 @@ from .serializers import (
 	CustomOrderQuoteSerializer,
 	CustomOrderSerializer,
 	CustomOrderStatusSerializer,
+	ExpertFeeSerializer,
 	ExpertJobSerializer,
+	ExpertPayoutSerializer,
 	ExpertStartSerializer,
+	MarkExpertPaidSerializer,
+	MarkExpertUnpaidSerializer,
 	ExpertWorkloadSerializer,
 	OrderItemSerializer,
 	OrderSerializer,
@@ -57,8 +64,10 @@ from .services import (
 	assert_order_transition,
 	cancel_order,
 	complete_order_if_paid,
+	create_admin_order,
 	get_or_create_cart,
 	mark_order_delivered,
+	record_admin_payment,
 	transition_order_to_in_progress,
 )
 
@@ -135,7 +144,7 @@ class OrderListCreateView(generics.ListCreateAPIView):
 
 	def get_queryset(self):
 		user = self.request.user
-		qs = Order.objects.prefetch_related(
+		qs = Order.objects.select_related("user", "placed_by").prefetch_related(
 			"items__assigned_expert",
 			"items__product",
 			"payment_proofs",
@@ -153,6 +162,81 @@ class OrderListCreateView(generics.ListCreateAPIView):
 		order = serializer.save()
 		_notify_safe("order_placed", user=request.user, order=order)
 		return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
+
+
+def _resolve_admin_order_customer(data):
+	from users.models import PLACEHOLDER_EMAIL_DOMAIN
+
+	customer_id = data.get("customer_id")
+	if customer_id is not None:
+		customer = User.objects.filter(pk=customer_id, is_active=True).first()
+		if customer is None:
+			raise ValidationError({"customer_id": "Customer not found."})
+		return customer
+
+	new = data["new_customer"]
+	email = (new.get("email") or "").strip().lower()
+	if email:
+		if User.objects.filter(email__iexact=email).exists():
+			raise ValidationError(
+				{"new_customer": {"email": "A user with this email already exists. Select them instead."}}
+			)
+	else:
+		email = f"guest-{uuid.uuid4().hex[:12]}@{PLACEHOLDER_EMAIL_DOMAIN}"
+	return User.objects.create_user(
+		email=email,
+		password=None,
+		full_name=new["full_name"].strip(),
+		phone=(new.get("phone") or "").strip(),
+		role=User.Role.CUSTOMER,
+	)
+
+
+class AdminCreateOrderView(APIView):
+	"""Admin enters an order on a customer's behalf (phone, social, walk-in)."""
+
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	@extend_schema(request=AdminCreateOrderSerializer, responses=OrderSerializer)
+	def post(self, request):
+		serializer = AdminCreateOrderSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		data = serializer.validated_data
+		with transaction.atomic():
+			customer = _resolve_admin_order_customer(data)
+			order = create_admin_order(
+				customer,
+				data["items"],
+				placed_by=request.user,
+				channel=data["channel"],
+				shipping_address=data.get("shipping_address", ""),
+				notes=data.get("notes", ""),
+				payment=data.get("payment"),
+			)
+		_notify_safe("order_placed", user=customer, order=order)
+		return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
+
+
+class AdminRecordPaymentView(APIView):
+	"""Record money the shop already received (cash, transfer...) on an order."""
+
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	@extend_schema(request=AdminPaymentSerializer, responses=OrderSerializer)
+	def post(self, request, order_id):
+		order = get_object_or_404(Order, pk=order_id)
+		serializer = AdminPaymentSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		data = serializer.validated_data
+		record_admin_payment(
+			order,
+			amount=data["amount"],
+			method=data["method"],
+			note=data.get("note", ""),
+			admin=request.user,
+		)
+		order.refresh_from_db()
+		return Response(OrderSerializer(order).data)
 
 
 class OrderDetailView(generics.RetrieveAPIView):
@@ -244,6 +328,9 @@ class AssignItemExpertView(APIView):
 			item.assigned_at = timezone.now()
 
 		update_fields = ["assigned_expert", "assigned_at"]
+		if "expert_fee" in serializer.validated_data:
+			item.expert_fee = serializer.validated_data["expert_fee"]
+			update_fields.append("expert_fee")
 		if not same_expert:
 			item.queue_entered_at = None
 			item.queue_position = None
@@ -268,7 +355,77 @@ class AssignItemExpertView(APIView):
 			recompute_expert_queue(old_expert_id)
 		recompute_expert_queue(expert.id)
 		item.refresh_from_db()
-		return Response(OrderItemSerializer(item).data)
+		return Response(OrderItemSerializer(item, context={"request": request}).data)
+
+
+class ExpertFeeView(APIView):
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	def patch(self, request, item_id):
+		from .payouts import set_expert_fee
+
+		item = get_object_or_404(OrderItem.objects.select_related("order"), pk=item_id)
+		serializer = ExpertFeeSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		set_expert_fee(item, serializer.validated_data["expert_fee"])
+		return Response(OrderItemSerializer(item, context={"request": request}).data)
+
+
+class ExpertPayoutListView(APIView):
+	"""Admins see every expert's ledger (optionally one expert); experts see their own."""
+
+	permission_classes = [IsExpertOrAdmin]
+
+	def get(self, request):
+		from .payouts import filter_by_status, payout_queryset, summarize
+
+		is_admin = getattr(request.user, "role", None) in ADMIN_ROLES
+		expert_id = request.query_params.get("expert_id") if is_admin else request.user.id
+		if expert_id is not None and not str(expert_id).isdigit():
+			raise ValidationError({"expert_id": "Must be an integer."})
+		base = list(payout_queryset(expert_id))
+		overall, experts = summarize(base)
+		status_filter = request.query_params.get("status") or ""
+		lines = filter_by_status(payout_queryset(expert_id), status_filter).order_by(
+			models.F("expert_paid_at").desc(nulls_first=True),
+			models.F("expert_completed_at").desc(nulls_last=True),
+			"-assigned_at",
+		)
+		data = {
+			"summary": overall,
+			"results": ExpertPayoutSerializer(lines, many=True).data,
+		}
+		if is_admin:
+			data["experts"] = experts
+		return Response(data)
+
+
+class ExpertPayoutMarkPaidView(APIView):
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	def post(self, request):
+		from .payouts import mark_paid
+
+		serializer = MarkExpertPaidSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		items = mark_paid(
+			serializer.validated_data["item_ids"],
+			admin=request.user,
+			method=serializer.validated_data["method"],
+			note=serializer.validated_data["note"],
+		)
+		return Response(ExpertPayoutSerializer(items, many=True).data)
+
+
+class ExpertPayoutMarkUnpaidView(APIView):
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	def post(self, request):
+		from .payouts import mark_unpaid
+
+		serializer = MarkExpertUnpaidSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		return Response({"updated": mark_unpaid(serializer.validated_data["item_ids"])})
 
 
 class ExpertStartView(APIView):
