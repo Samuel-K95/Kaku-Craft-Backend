@@ -48,14 +48,14 @@ class TelegramLinkSerializer(serializers.ModelSerializer):
 		read_only_fields = fields
 
 	def get_bot_username(self, obj):
-		from django.conf import settings
+		from .services import resolve_telegram_bot_username
 
-		return getattr(settings, "TELEGRAM_BOT_USERNAME", "")
+		return resolve_telegram_bot_username()
 
 	def get_deep_link(self, obj):
-		from django.conf import settings
+		from .services import resolve_telegram_bot_username
 
-		username = getattr(settings, "TELEGRAM_BOT_USERNAME", "")
+		username = resolve_telegram_bot_username()
 		if not username:
 			return ""
 		return f"https://t.me/{username}?start={obj.link_token}"

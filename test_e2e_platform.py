@@ -1,5 +1,5 @@
 """
-End-to-end API journey covering the main Kaku Craft features in one flow.
+End-to-end API journey covering the main Keku Craft features in one flow.
 """
 
 from datetime import timedelta

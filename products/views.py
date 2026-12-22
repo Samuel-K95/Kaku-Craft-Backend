@@ -92,6 +92,17 @@ class ProductViewSet(viewsets.ModelViewSet):
 	lookup_field = "slug"
 	pagination_class = OptionalPageNumberPagination
 
+	def get_object(self):
+		"""Allow retrieve/update by slug or numeric primary key."""
+		queryset = self.filter_queryset(self.get_queryset())
+		lookup = self.kwargs.get(self.lookup_url_kwarg or self.lookup_field)
+		if lookup is not None and str(lookup).isdigit():
+			obj = queryset.filter(pk=int(lookup)).first()
+			if obj is not None:
+				self.check_object_permissions(self.request, obj)
+				return obj
+		return super().get_object()
+
 	def get_permissions(self):
 		if self.action in ["list", "retrieve"]:
 			return [AllowAny()]

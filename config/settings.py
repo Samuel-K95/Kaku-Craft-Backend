@@ -74,7 +74,7 @@ INSTALLED_APPS += [
 	"reviews",
 	"messaging",
 	"notifications",
-	"cms",
+	"cms.apps.CmsConfig",
 	"discounts",
 ]
 
@@ -193,8 +193,8 @@ REST_FRAMEWORK = {
 }
 
 SPECTACULAR_SETTINGS = {
-	"TITLE": "Kaku Craft Backend API",
-	"DESCRIPTION": "API documentation for Kaku Craft commerce, messaging, CMS, and assistant.",
+	"TITLE": "Keku Craft Backend API",
+	"DESCRIPTION": "API documentation for Keku Craft commerce, messaging, CMS, and assistant.",
 	"VERSION": "1.1.0",
 }
 
@@ -267,7 +267,14 @@ elif CLOUDINARY_URL:
 DATA_UPLOAD_MAX_MEMORY_SIZE = int(os.getenv("DJANGO_UPLOAD_MAX_MEMORY", str(5 * 1024 * 1024)))
 FILE_UPLOAD_MAX_MEMORY_SIZE = DATA_UPLOAD_MAX_MEMORY_SIZE
 
-REDIS_URL = os.getenv("REDIS_URL", "")
+def _env_or(key, default=""):
+	value = os.getenv(key)
+	if value is None or not str(value).strip():
+		return default
+	return value
+
+
+REDIS_URL = _env_or("REDIS_URL", "")
 
 if CHANNELS_AVAILABLE:
 	if REDIS_URL:
@@ -284,10 +291,10 @@ if CHANNELS_AVAILABLE:
 			}
 		}
 
-CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", REDIS_URL or "memory://")
-CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", "cache+memory://")
+CELERY_BROKER_URL = _env_or("CELERY_BROKER_URL", REDIS_URL or "memory://")
+CELERY_RESULT_BACKEND = _env_or("CELERY_RESULT_BACKEND", "cache+memory://")
 CELERY_TASK_ALWAYS_EAGER = (
-	os.getenv("CELERY_TASK_ALWAYS_EAGER", "true" if DEBUG else "false").lower() == "true"
+	_env_or("CELERY_TASK_ALWAYS_EAGER", "true" if DEBUG else "false").lower() == "true"
 )
 CELERY_TASK_EAGER_PROPAGATES = True
 CELERY_ACCEPT_CONTENT = ["json"]
@@ -297,23 +304,36 @@ CELERY_RESULT_SERIALIZER = "json"
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_BOT_USERNAME = os.getenv("TELEGRAM_BOT_USERNAME", "")
 TELEGRAM_WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
+# Public HTTPS origin of this API (used by setup_telegram_webhook).
+# On Render, falls back to https://$RENDER_EXTERNAL_HOSTNAME when unset.
+API_PUBLIC_URL = (os.getenv("API_PUBLIC_URL", "") or "").rstrip("/")
+if not API_PUBLIC_URL:
+	_render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+	if _render_host:
+		API_PUBLIC_URL = f"https://{_render_host}"
 
-# Email Configuration (SMTP / Gmail)
+# Frontend origin for email deep links (verify / reset password).
+FRONTEND_URL = (os.getenv("FRONTEND_URL", "") or "http://localhost:3000").rstrip("/")
+
+# Resend (transactional email). Prefer EMAIL_FROM; DEFAULT_FROM_EMAIL kept as alias.
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+EMAIL_FROM = os.getenv(
+	"EMAIL_FROM",
+	os.getenv("DEFAULT_FROM_EMAIL", "Keku Craft <onboarding@resend.dev>"),
+)
+DEFAULT_FROM_EMAIL = EMAIL_FROM
+
+# Optional SMTP fallback when Resend is not configured (local Gmail, etc.).
 EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "true").lower() == "true"
 EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "false").lower() == "true"
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
-DEFAULT_FROM_EMAIL = os.getenv(
-	"DEFAULT_FROM_EMAIL", f"Kaku Craft Studio <{EMAIL_HOST_USER}>" if EMAIL_HOST_USER else "Kaku Craft <noreply@kakucraft.com>"
-)
-
 if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
 	EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 else:
 	EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
-
 
 LOGGING = {
 	"version": 1,

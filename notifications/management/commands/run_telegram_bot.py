@@ -20,6 +20,7 @@ class Command(BaseCommand):
 			return
 
 		self.stdout.write(self.style.SUCCESS(f"Starting Telegram Bot polling for @{settings.TELEGRAM_BOT_USERNAME}..."))
+		self.stdout.flush()
 		offset = None
 
 		while True:
@@ -50,14 +51,14 @@ class Command(BaseCommand):
 								self.stdout.write(self.style.SUCCESS(f"Linked user #{link.user_id} to Telegram chat #{chat_id}"))
 								send_telegram_message(
 									chat_id,
-									"Welcome to Kaku Craft!\n\nYour Telegram account is now connected. You will receive instant alerts for your order deposits, custom quotes, and atelier progress here."
+									"Welcome to Keku Craft!\n\nYour Telegram account is now connected. You will receive instant alerts for your order deposits, custom quotes, and atelier progress here."
 								)
 							else:
 								send_telegram_message(chat_id, "Sorry, this link token has expired or is invalid.")
 						else:
 							send_telegram_message(
 								chat_id,
-								"Welcome to Kaku Craft Bot!\n\nPlease link your account through the Kaku Craft website to receive order updates."
+								"Welcome to Keku Craft Bot!\n\nPlease link your account through the Keku Craft website to receive order updates."
 							)
 
 			except Exception as exc:

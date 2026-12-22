@@ -20,12 +20,15 @@ def _run_send(user_id=None, event="", title="", body="", payload=None):
 
 	text = f"{title}\n{body}".strip()
 	ok = send_telegram_message(link.telegram_chat_id, text)
+	if not ok:
+		logger.warning("Telegram %s not delivered for user #%s", event, user_id)
 	return {"sent": ok, "event": event, "payload": payload or {}}
 
 
 def _run_email_send(user_id=None, event="", title="", body="", payload=None):
 	from django.contrib.auth import get_user_model
-	from django.core.mail import send_mail
+
+	from .mail import send_email
 
 	if not user_id:
 		return {"sent": False, "reason": "no_user"}
@@ -36,22 +39,22 @@ def _run_email_send(user_id=None, event="", title="", body="", payload=None):
 		return {"sent": False, "reason": "no_email"}
 
 	try:
-		subject = f"[Kaku Craft] {title}"
-		message = (
+		subject = f"[Keku Craft] {title}"
+		text = (
 			f"Hello {user.full_name or 'Valued Customer'},\n\n"
 			f"{body}\n\n"
 			f"---\n"
-			f"Kaku Craft Studio • Addis Ababa, Ethiopia\n"
+			f"Keku Craft Studio • Addis Ababa, Ethiopia\n"
 			f"Artisan Handmade Crochet & Bespoke Orders"
 		)
-		sent_count = send_mail(
-			subject=subject,
-			message=message,
-			from_email=None,
-			recipient_list=[user.email],
-			fail_silently=False,
+		html = (
+			f"<p>Hello {user.full_name or 'Valued Customer'},</p>"
+			f"<p>{body}</p>"
+			f"<hr/>"
+			f"<p>Keku Craft Studio • Addis Ababa, Ethiopia</p>"
 		)
-		return {"sent": sent_count > 0, "event": event, "recipient": user.email}
+		ok = send_email(to=user.email, subject=subject, text=text, html=html)
+		return {"sent": ok, "event": event, "recipient": user.email}
 	except Exception as exc:
 		logger.warning("Email dispatch failed for user #%s: %s", user_id, exc)
 		return {"sent": False, "reason": str(exc)}
@@ -68,9 +71,6 @@ try:
 	@shared_task(name="notifications.send_email_notification")
 	def send_email_notification(user_id=None, event="", title="", body="", payload=None):
 		return _run_email_send(user_id, event, title, body, payload)
-
-	send_telegram_notification.run = send_telegram_notification  # type: ignore[attr-defined]
-	send_email_notification.run = send_email_notification  # type: ignore[attr-defined]
 
 except Exception:  # Celery not installed — sync fallback
 	class _SyncTelegramTask:

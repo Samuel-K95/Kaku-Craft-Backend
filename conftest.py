@@ -19,3 +19,9 @@ def isolate_test_media(settings, tmp_path):
 		},
 	}
 	settings.DEFAULT_FILE_STORAGE = "django.core.files.storage.FileSystemStorage"
+	# Never hit the live Telegram bot or mailbox from the test suite.
+	settings.TELEGRAM_BOT_TOKEN = ""
+	settings.RESEND_API_KEY = ""
+	settings.EMAIL_HOST_USER = ""
+	settings.EMAIL_HOST_PASSWORD = ""
+	settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"

@@ -8,23 +8,136 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from products.permissions import IsAdminOrSuperAdmin
+from users.email_tokens import (
+	reset_password_with_token,
+	send_password_reset_email,
+	send_verification_email,
+	verify_email_with_token,
+)
 from users.serializers import (  # type: ignore
 	AdminUserSerializer,
 	ChangePasswordSerializer,
 	CustomTokenObtainPairSerializer,
+	EmailOnlySerializer,
 	ImpersonateResponseSerializer,
 	ImpersonateSerializer,
+	PasswordResetConfirmSerializer,
 	ProfileUpdateSerializer,
 	RegisterSerializer,
 	UserSerializer,
+	VerifyEmailSerializer,
 )
 
 User = get_user_model()
 
 
 class RegisterView(generics.CreateAPIView):
-	serializer_class = RegisterSerializer   
+	serializer_class = RegisterSerializer
 	permission_classes = [permissions.AllowAny]
+
+	def create(self, request, *args, **kwargs):
+		serializer = self.get_serializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		user = serializer.save()
+		staff_created = request.user.is_authenticated
+		headers = self.get_success_headers(serializer.data)
+		if staff_created:
+			return Response(
+				UserSerializer(user).data,
+				status=status.HTTP_201_CREATED,
+				headers=headers,
+			)
+		return Response(
+			{
+				"detail": "Account created. Check your email to verify before signing in.",
+				"email": user.email,
+				"needs_verification": True,
+			},
+			status=status.HTTP_201_CREATED,
+			headers=headers,
+		)
+
+
+class VerifyEmailView(APIView):
+	permission_classes = [permissions.AllowAny]
+	authentication_classes = []
+
+	def post(self, request):
+		serializer = VerifyEmailSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		user = verify_email_with_token(serializer.validated_data["token"])
+		if not user:
+			return Response(
+				{"detail": "Invalid or expired verification link."},
+				status=status.HTTP_400_BAD_REQUEST,
+			)
+		return Response(
+			{
+				"detail": "Email verified. You can sign in now.",
+				"email": user.email,
+				"email_verified": True,
+			}
+		)
+
+
+class ResendVerificationView(APIView):
+	permission_classes = [permissions.AllowAny]
+	authentication_classes = []
+
+	def post(self, request):
+		serializer = EmailOnlySerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		email = serializer.validated_data["email"].strip().lower()
+		user = User.objects.filter(email__iexact=email).first()
+		# Always generic — do not leak whether the email exists.
+		if user and not user.email_verified and not user.has_placeholder_email:
+			send_verification_email(user)
+		return Response(
+			{
+				"detail": "If an unverified account exists for that email, a verification link was sent."
+			}
+		)
+
+
+class PasswordResetRequestView(APIView):
+	permission_classes = [permissions.AllowAny]
+	authentication_classes = []
+
+	def post(self, request):
+		serializer = EmailOnlySerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		email = serializer.validated_data["email"].strip().lower()
+		user = User.objects.filter(email__iexact=email, is_active=True).first()
+		if user and not user.has_placeholder_email:
+			send_password_reset_email(user)
+		return Response(
+			{
+				"detail": "If an account exists for that email, a password reset link was sent."
+			}
+		)
+
+
+class PasswordResetConfirmView(APIView):
+	permission_classes = [permissions.AllowAny]
+	authentication_classes = []
+
+	def post(self, request):
+		serializer = PasswordResetConfirmSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		user = reset_password_with_token(
+			serializer.validated_data["token"],
+			serializer.validated_data["new_password"],
+		)
+		if not user:
+			return Response(
+				{"detail": "Invalid or expired reset link."},
+				status=status.HTTP_400_BAD_REQUEST,
+			)
+		# Verifying via reset proves inbox access.
+		if not user.email_verified:
+			user.email_verified = True
+			user.save(update_fields=["email_verified"])
+		return Response({"detail": "Password updated. You can sign in now."})
 
 
 class MeView(generics.RetrieveAPIView):
@@ -74,7 +187,9 @@ class AdminUserListView(generics.ListAPIView):
 				qs = qs.filter(role=role)
 		if search:
 			qs = qs.filter(
-				Q(email__icontains=search) | Q(full_name__icontains=search) | Q(phone__icontains=search)
+				Q(email__icontains=search)
+				| Q(full_name__icontains=search)
+				| Q(phone__icontains=search)
 			)
 		return qs
 
@@ -124,10 +239,7 @@ class ImpersonateView(APIView):
 
 		from products.permissions import ADMIN_ROLES
 
-		if (
-			target.role in ADMIN_ROLES
-			or getattr(target, "can_impersonate", False)
-		):
+		if target.role in ADMIN_ROLES or getattr(target, "can_impersonate", False):
 			return Response(
 				{"detail": "You cannot impersonate privileged admin accounts."},
 				status=status.HTTP_403_FORBIDDEN,
@@ -148,4 +260,3 @@ class ImpersonateView(APIView):
 			ImpersonateResponseSerializer(payload).data,
 			status=status.HTTP_200_OK,
 		)
-

@@ -29,8 +29,14 @@ class FAQEntrySerializer(serializers.ModelSerializer):
 		read_only_fields = ["id", "updated_at"]
 
 
+class RAGHistoryTurnSerializer(serializers.Serializer):
+	role = serializers.ChoiceField(choices=["user", "assistant"])
+	content = serializers.CharField(max_length=2000)
+
+
 class RAGQuerySerializer(serializers.Serializer):
 	question = serializers.CharField(max_length=500)
+	history = RAGHistoryTurnSerializer(many=True, required=False, default=list)
 
 
 class RAGMatchSerializer(serializers.Serializer):
@@ -38,6 +44,8 @@ class RAGMatchSerializer(serializers.Serializer):
 	question = serializers.CharField()
 	answer = serializers.CharField()
 	score = serializers.FloatField()
+	title = serializers.CharField(required=False, allow_blank=True)
+	snippet = serializers.CharField(required=False, allow_blank=True)
 
 
 class RAGAnswerSerializer(serializers.Serializer):

@@ -8,8 +8,12 @@ from .views import (
     CustomTokenObtainPairView,
     ImpersonateView,
     MeView,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
     ProfileUpdateView,
     RegisterView,
+    ResendVerificationView,
+    VerifyEmailView,
 )
 
 app_name = "users"
@@ -19,6 +23,22 @@ urlpatterns = [
     path("auth/signin/", CustomTokenObtainPairView.as_view(), name="signin"),
     path("auth/refresh/", TokenRefreshView.as_view(), name="refresh"),
     path("auth/impersonate/", ImpersonateView.as_view(), name="impersonate"),
+    path("auth/verify-email/", VerifyEmailView.as_view(), name="verify-email"),
+    path(
+        "auth/resend-verification/",
+        ResendVerificationView.as_view(),
+        name="resend-verification",
+    ),
+    path(
+        "auth/password-reset/",
+        PasswordResetRequestView.as_view(),
+        name="password-reset",
+    ),
+    path(
+        "auth/password-reset/confirm/",
+        PasswordResetConfirmView.as_view(),
+        name="password-reset-confirm",
+    ),
     path("profile/", MeView.as_view(), name="profile"),
     path("profile/edit/", ProfileUpdateView.as_view(), name="edit-profile"),
     path("profile/change-password/", ChangePasswordView.as_view(), name="change-password"),

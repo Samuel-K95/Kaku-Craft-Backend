@@ -1,10 +1,14 @@
+from datetime import timedelta
+
+from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.db import models
+from django.utils import timezone
 
 # Admin-created customers without a real email get an address on this domain;
 # nothing is ever delivered to it.
-PLACEHOLDER_EMAIL_DOMAIN = "offline.kakucraft.local"
+PLACEHOLDER_EMAIL_DOMAIN = "offline.kekucraft.local"
 
 
 class UserManager(BaseUserManager):
@@ -27,6 +31,7 @@ class UserManager(BaseUserManager):
 	def create_superuser(self, email, password=None, **extra_fields):
 		extra_fields.setdefault("is_staff", True)
 		extra_fields.setdefault("is_superuser", True)
+		extra_fields.setdefault("email_verified", True)
 
 		if extra_fields.get("is_staff") is not True:
 			raise ValueError("Superuser must have is_staff=True.")
@@ -50,7 +55,10 @@ class User(AbstractBaseUser, PermissionsMixin):
 	role = models.CharField(max_length=20, choices=Role.choices, default=Role.CUSTOMER)
 	is_active = models.BooleanField(default=True)
 	is_staff = models.BooleanField(default=False)
-	can_impersonate = models.BooleanField(default=False, help_text="Allows this user to sign in as any other user.")
+	can_impersonate = models.BooleanField(
+		default=False, help_text="Allows this user to sign in as any other user."
+	)
+	email_verified = models.BooleanField(default=False)
 	date_joined = models.DateTimeField(auto_now_add=True)
 
 	objects = UserManager()
@@ -64,3 +72,47 @@ class User(AbstractBaseUser, PermissionsMixin):
 	@property
 	def has_placeholder_email(self) -> bool:
 		return self.email.lower().endswith(f"@{PLACEHOLDER_EMAIL_DOMAIN}")
+
+
+class EmailActionToken(models.Model):
+	class Purpose(models.TextChoices):
+		VERIFY = "verify", "Verify email"
+		RESET = "reset", "Password reset"
+
+	VERIFY_TTL_HOURS = 24
+	RESET_TTL_HOURS = 1
+
+	user = models.ForeignKey(
+		settings.AUTH_USER_MODEL,
+		on_delete=models.CASCADE,
+		related_name="email_action_tokens",
+	)
+	purpose = models.CharField(max_length=16, choices=Purpose.choices)
+	token = models.CharField(max_length=64, unique=True, db_index=True)
+	created_at = models.DateTimeField(auto_now_add=True)
+	used_at = models.DateTimeField(null=True, blank=True)
+
+	class Meta:
+		indexes = [
+			models.Index(fields=["user", "purpose", "used_at"]),
+		]
+
+	def __str__(self):
+		return f"EmailActionToken<{self.purpose} user={self.user_id}>"
+
+	@property
+	def is_used(self) -> bool:
+		return self.used_at is not None
+
+	@property
+	def is_expired(self) -> bool:
+		hours = (
+			self.VERIFY_TTL_HOURS
+			if self.purpose == self.Purpose.VERIFY
+			else self.RESET_TTL_HOURS
+		)
+		return self.created_at < timezone.now() - timedelta(hours=hours)
+
+	def mark_used(self):
+		self.used_at = timezone.now()
+		self.save(update_fields=["used_at"])

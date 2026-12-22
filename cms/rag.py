@@ -1,3 +1,6 @@
+"""Keyword FAQ retrieval for the Ask Keku assistant."""
+from __future__ import annotations
+
 import re
 from collections import Counter
 
@@ -26,14 +29,14 @@ def score_faq(entry: FAQEntry, query_tokens: list[str]) -> float:
 	return float(overlap + question_bonus)
 
 
-def answer_question(question: str, *, top_k: int = 3):
+def keyword_answer(question: str, *, top_k: int = 3):
 	query_tokens = _tokenize(question)
 	entries = list(FAQEntry.objects.filter(is_active=True))
 	if not entries:
 		return {
 			"answer": (
 				"I don't have FAQ content yet. Please contact support about payments, "
-				"custom orders, or delivery."
+				"custom crochet orders, or delivery."
 			),
 			"matches": [],
 		}
@@ -49,6 +52,8 @@ def answer_question(question: str, *, top_k: int = 3):
 			"question": entry.question,
 			"answer": entry.answer,
 			"score": score,
+			"title": entry.question,
+			"snippet": (entry.answer or "")[:240],
 		}
 		for score, entry in ranked[:top_k]
 		if score > 0
@@ -68,3 +73,21 @@ def answer_question(question: str, *, top_k: int = 3):
 		"answer": best["answer"],
 		"matches": matches,
 	}
+
+
+def answer_question(
+	question: str,
+	*,
+	history: list | None = None,
+	top_k: int = 4,
+	role: str | None = None,
+	user=None,
+):
+	"""Answer from published FAQ entries. History/role are accepted for API compatibility."""
+	question = (question or "").strip()
+	if not question:
+		return {"answer": "Please ask a question.", "matches": []}
+	return keyword_answer(question, top_k=min(top_k, 3))
+
+
+answer_question_keyword = keyword_answer

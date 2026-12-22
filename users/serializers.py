@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from products.permissions import ADMIN_ROLES, role_rank
@@ -11,8 +12,24 @@ User = get_user_model()
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ["id", "email", "full_name", "phone", "role", "profile_picture", "date_joined", "can_impersonate"]
-        read_only_fields = ["id", "role", "date_joined", "can_impersonate"]
+        fields = [
+            "id",
+            "email",
+            "full_name",
+            "phone",
+            "role",
+            "profile_picture",
+            "date_joined",
+            "can_impersonate",
+            "email_verified",
+        ]
+        read_only_fields = [
+            "id",
+            "role",
+            "date_joined",
+            "can_impersonate",
+            "email_verified",
+        ]
 
 
 class AdminUserSerializer(serializers.ModelSerializer):
@@ -27,6 +44,7 @@ class AdminUserSerializer(serializers.ModelSerializer):
             "phone",
             "has_placeholder_email",
             "is_active",
+            "email_verified",
             "date_joined",
         ]
         read_only_fields = [
@@ -68,7 +86,6 @@ class AdminUserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"role": "You cannot assign a role higher than your own."}
                 )
-            # Plain admins may only manage customer/expert roles.
             if actor.role == User.Role.ADMIN and new_role in ADMIN_ROLES:
                 raise serializers.ValidationError(
                     {"role": "Only super_admin can assign admin roles."}
@@ -92,12 +109,14 @@ class AdminUserSerializer(serializers.ModelSerializer):
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
-    role = serializers.ChoiceField(choices=User.Role.choices, required=False, default=User.Role.CUSTOMER)
+    role = serializers.ChoiceField(
+        choices=User.Role.choices, required=False, default=User.Role.CUSTOMER
+    )
 
     class Meta:
         model = User
-        fields = ["id", "email", "full_name", "password", "role"]
-        read_only_fields = ["id"]
+        fields = ["id", "email", "full_name", "password", "role", "email_verified"]
+        read_only_fields = ["id", "email_verified"]
 
     def validate_role(self, value):
         request = self.context.get("request")
@@ -111,10 +130,15 @@ class RegisterSerializer(serializers.ModelSerializer):
         if actor_role == User.Role.SUPER_ADMIN:
             return value
 
-        if actor_role == User.Role.ADMIN and value in {User.Role.CUSTOMER, User.Role.EXPERT}:
+        if actor_role == User.Role.ADMIN and value in {
+            User.Role.CUSTOMER,
+            User.Role.EXPERT,
+        }:
             return value
 
-        raise serializers.ValidationError("You do not have permission to create this role.")
+        raise serializers.ValidationError(
+            "You do not have permission to create this role."
+        )
 
     def validate_password(self, value):
         validate_password(value)
@@ -122,7 +146,17 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         password = validated_data.pop("password")
-        user = User.objects.create_user(password=password, **validated_data)
+        request = self.context.get("request")
+        staff_created = bool(request and request.user.is_authenticated)
+        user = User.objects.create_user(
+            password=password,
+            email_verified=staff_created,
+            **validated_data,
+        )
+        if not staff_created and not user.has_placeholder_email:
+            from users.email_tokens import send_verification_email
+
+            send_verification_email(user)
         return user
 
 
@@ -162,8 +196,33 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
     def validate(self, attrs):
         data = super().validate(attrs)
+        if not getattr(self.user, "email_verified", False):
+            raise AuthenticationFailed(
+                detail={
+                    "detail": "Please verify your email before signing in.",
+                    "code": "email_not_verified",
+                },
+                code="email_not_verified",
+            )
         data["user"] = UserSerializer(self.user).data
         return data
+
+
+class EmailOnlySerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class VerifyEmailSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=128)
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=128)
+    new_password = serializers.CharField(write_only=True, min_length=8)
+
+    def validate_new_password(self, value):
+        validate_password(value)
+        return value
 
 
 class ImpersonateSerializer(serializers.Serializer):

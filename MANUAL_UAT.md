@@ -1,4 +1,4 @@
-# Kaku Craft — Manual User Test Plan
+# Keku Craft — Manual User Test Plan
 
 **Goal:** Prove the real browser path works (cookie BFF, UI, role gates)—not just Django APIClient.
 
@@ -30,10 +30,10 @@
 
 | Role | Email | Password |
 |------|--------|----------|
-| Customer | `customer@kakucraft.com` | `KakuCustomer2024!` |
-| Expert | `expert@kakucraft.com` | `KakuExpert2024!` |
-| Admin | `admin@kakucraft.com` | `KakuAdmin2024!` |
-| Super admin | `superadmin@kakucraft.com` | `KakuSuperAdmin2024!` |
+| Customer | `customer@kekucraft.com` | `KekuCustomer2024!` |
+| Expert | `expert@kekucraft.com` | `KekuExpert2024!` |
+| Admin | `admin@kekucraft.com` | `KekuAdmin2024!` |
+| Super admin | `superadmin@kekucraft.com` | `KekuSuperAdmin2024!` |
 
 ---
 
@@ -128,7 +128,7 @@
 
 ## 4. Expert desk (`/expert`)
 
-**Prereq:** Admin assigned a **paid** (deposit-approved) job to `expert@kakucraft.com`.
+**Prereq:** Admin assigned a **paid** (deposit-approved) job to `expert@kekucraft.com`.
 
 | # | Step | Result | Notes |
 |---|------|--------|-------|
@@ -173,7 +173,7 @@ Use admin or super_admin.
 
 | # | Step | Result | Notes |
 |---|------|--------|-------|
-| 6.1 | Sign in as `superadmin@kakucraft.com` | ☐ Pass ☐ Fail ☐ Blocked | |
+| 6.1 | Sign in as `superadmin@kekucraft.com` | ☐ Pass ☐ Fail ☐ Blocked | |
 | 6.2 | Impersonate **customer** → UI acts as customer | ☐ Pass ☐ Fail ☐ Blocked | |
 | 6.3 | Stop impersonation → returns to super admin | ☐ Pass ☐ Fail ☐ Blocked | |
 | 6.4 | Impersonate **admin / super admin** → blocked | ☐ Pass ☐ Fail ☐ Blocked | |

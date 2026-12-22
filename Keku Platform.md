@@ -1,7 +1,7 @@
-**Kaku Craft Platform – Comprehensive System**  
+**Keku Craft Platform – Comprehensive System**  
 **Documentation**  
 **1\. Overview**  
-Kaku Craft is a full‑stack e‑commerce platform designed for buying, selling, and custom‑ordering  
+Keku Craft is a full‑stack e‑commerce platform designed for buying, selling, and custom‑ordering  
 crocheted products such as cardigans, dolls, toys, and related handmade items. The platform supports  
 both standard product purchases and custom crochet requests, with integrated messaging,  
 notifications, partial payment workflows, and an admin management dashboard.  
@@ -230,6 +230,6 @@ The system supports asynchronous functionality to allow: \- Real‑time chat \- 
 dispatch \- Concurrent order processing \- Non‑blocking file uploads  
 Async tasks may be handled using background workers or event‑driven patterns.  
 **9\. Conclusion**  
-Kaku Craft is a feature‑rich, role‑based, async‑enabled e‑commerce platform tailored for handmade  
+Keku Craft is a feature‑rich, role‑based, async‑enabled e‑commerce platform tailored for handmade  
 crochet products. It combines traditional shopping with custom order workflows, integrated messaging,  
 and intelligent assistance, providing a seamless experience for both customers and the business owner.  

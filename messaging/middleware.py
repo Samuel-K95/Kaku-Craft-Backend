@@ -19,16 +19,16 @@ def _user_from_token(token):
 
 
 def _token_from_scope(scope) -> str | None:
-	# Preferred: Sec-WebSocket-Protocol: kaku-jwt, <token>
+	# Preferred: Sec-WebSocket-Protocol: keku-jwt, <token>
 	for header_name, header_value in scope.get("headers", []):
 		if header_name == b"sec-websocket-protocol":
 			parts = [p.strip() for p in header_value.decode().split(",")]
-			if len(parts) >= 2 and parts[0] == "kaku-jwt":
+			if len(parts) >= 2 and parts[0] == "keku-jwt":
 				return unquote(parts[1])
 			# Some browsers pass protocols without preserving order carefully;
 			# accept a single protocol that looks like a JWT.
 			for part in parts:
-				if part and part != "kaku-jwt" and part.count(".") >= 2:
+				if part and part != "keku-jwt" and part.count(".") >= 2:
 					return unquote(part)
 
 	# Fallback (legacy): ?token=
@@ -50,7 +50,7 @@ class JwtAuthMiddleware(BaseMiddleware):
 		async def send_with_protocol(message):
 			# Echo accepted subprotocol when using protocol-based auth.
 			if message["type"] == "websocket.accept" and token:
-				message = {**message, "subprotocol": "kaku-jwt"}
+				message = {**message, "subprotocol": "keku-jwt"}
 			await send(message)
 
 		return await super().__call__(scope, receive, send_with_protocol)

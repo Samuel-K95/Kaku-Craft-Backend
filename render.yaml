@@ -1,10 +1,10 @@
-# Staging / development Blueprint for Kaku Craft API on Render.
+# Staging / development Blueprint for Keku Craft API on Render.
 # Dashboard → New → Blueprint → connect Samuel-K95/Kaku-Craft-Backend
 # Keep DJANGO_DEBUG=true for this environment (not production hardening).
 
 services:
   - type: web
-    name: kaku-api-staging
+    name: keku-api-staging
     runtime: python
     plan: free
     rootDir: .
@@ -30,7 +30,7 @@ services:
         value: ""
       - key: DATABASE_URL
         fromDatabase:
-          name: kaku-db-staging
+          name: keku-db-staging
           property: connectionString
       # Set these manually in the Render dashboard after create:
       # CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
@@ -38,7 +38,7 @@ services:
       # Later (production): DJANGO_CORS_ALLOW_ALL_ORIGINS=false + DJANGO_CORS_ALLOWED_ORIGINS=https://your-frontend.example
 
 databases:
-  - name: kaku-db-staging
+  - name: keku-db-staging
     plan: free
-    databaseName: kakucraft_staging
-    user: kakucraft
+    databaseName: kekucraft_staging
+    user: kekucraft

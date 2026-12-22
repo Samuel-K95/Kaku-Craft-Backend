@@ -108,5 +108,14 @@ class RAGAskView(APIView):
 	def post(self, request):
 		serializer = RAGQuerySerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
-		result = answer_question(serializer.validated_data["question"])
+		role = None
+		user = getattr(request, "user", None)
+		if user is not None and getattr(user, "is_authenticated", False):
+			role = getattr(user, "role", None)
+		result = answer_question(
+			serializer.validated_data["question"],
+			history=serializer.validated_data.get("history") or [],
+			role=role,
+			user=user if role else None,
+		)
 		return Response(RAGAnswerSerializer(result).data, status=status.HTTP_200_OK)

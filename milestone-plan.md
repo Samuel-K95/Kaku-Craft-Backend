@@ -1,6 +1,6 @@
-# Kaku Craft Backend Milestone Plan (Small Steps)
+# Keku Craft Backend Milestone Plan (Small Steps)
 
-Source: [Kaku Platform.md](Kaku%20Platform.md)
+Source: [Keku Platform.md](Keku%20Platform.md)
 
 ## Status Legend
 - Done: Implemented in current codebase

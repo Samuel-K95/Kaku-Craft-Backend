@@ -1,4 +1,4 @@
-# Kaku Craft — Multi-Persona E2E Report
+# Keku Craft — Multi-Persona E2E Report
 
 **Date:** 2026-12-11  
 **Scope:** Backend API journeys for anonymous, customer, expert, admin, and system_admin  

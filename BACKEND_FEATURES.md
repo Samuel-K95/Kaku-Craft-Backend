@@ -1,4 +1,4 @@
-# Kaku Craft — Backend Features
+# Keku Craft — Backend Features
 
 Complete feature inventory for the Django REST API backend.
 
@@ -27,6 +27,10 @@ Complete feature inventory for the Django REST API backend.
 | `GET /api/users/profile/` | Current user profile |
 | `PATCH /api/users/profile/edit/` | Update profile / avatar |
 | `POST /api/users/profile/change-password/` | Change password |
+| `POST /api/users/auth/verify-email/` | Confirm email with token |
+| `POST /api/users/auth/resend-verification/` | Resend verification email |
+| `POST /api/users/auth/password-reset/` | Request password reset email |
+| `POST /api/users/auth/password-reset/confirm/` | Confirm password reset |
 
 ---
 
@@ -166,8 +170,9 @@ Complete feature inventory for the Django REST API backend.
 - Mark one / mark all as read
 - Telegram account linking via deep-link token
 - Telegram webhook (`/start <token>`) activation
-- Celery task delivery when `TELEGRAM_BOT_TOKEN` is configured
-- Eager Celery mode in DEBUG for local development
+- `python manage.py setup_telegram_webhook` registers webhook + secret (prod); `run_telegram_bot` for local polling
+- Transactional email via Resend (`RESEND_API_KEY`); signup verification + password reset links use `FRONTEND_URL`
+- Celery task delivery when configured; eager Celery mode in DEBUG for local development
 
 | Endpoint | Purpose |
 |---|---|
@@ -194,8 +199,8 @@ Complete feature inventory for the Django REST API backend.
 - Ranges: weekly / monthly / yearly / custom
 
 ### Assistant
-- FAQ keyword-retrieval chatbot at `/api/cms/assistant/ask/`
-- (Vector DB / Pinecone optional future upgrade)
+- Keyword FAQ assistant at `/api/cms/assistant/ask/`
+- `KnowledgeChunk` text index rebuilt via `python manage.py reindex_rag`
 
 | Endpoint | Purpose |
 |---|---|

@@ -1,3 +1,4 @@
+import logging
 import uuid
 from decimal import Decimal
 
@@ -56,6 +57,7 @@ from .serializers import (
 )
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 from .services import (
 	_assert_quantity_against_stock,
 	_get_shoppable_product,
@@ -79,7 +81,7 @@ def _notify_safe(event, **payload):
 		dispatch_event(event, **payload)
 	except Exception:
 		# Notifications are best-effort; commerce APIs must not fail if missing.
-		pass
+		logger.exception("Notification dispatch failed for %s", event)
 
 
 class CartDetailView(APIView):
@@ -214,6 +216,10 @@ class AdminCreateOrderView(APIView):
 				payment=data.get("payment"),
 			)
 		_notify_safe("order_placed", user=customer, order=order)
+		if order.amount_paid > 0:
+			_notify_safe("payment_verified", user=customer, order=order)
+			if order.status != Order.Status.PENDING_PAYMENT:
+				_notify_safe("order_status_updated", user=customer, order=order)
 		return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
@@ -228,6 +234,7 @@ class AdminRecordPaymentView(APIView):
 		serializer = AdminPaymentSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
 		data = serializer.validated_data
+		previous_status = order.status
 		record_admin_payment(
 			order,
 			amount=data["amount"],
@@ -236,6 +243,9 @@ class AdminRecordPaymentView(APIView):
 			admin=request.user,
 		)
 		order.refresh_from_db()
+		_notify_safe("payment_verified", user=order.user, order=order)
+		if order.status != previous_status:
+			_notify_safe("order_status_updated", user=order.user, order=order)
 		return Response(OrderSerializer(order).data)
 
 
@@ -462,6 +472,8 @@ class ExpertItemStartView(APIView):
 		serializer = ExpertStartSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
 		days = serializer.validated_data["days"]
+		item_was_started = False
+		order_status_before = None
 
 		with transaction.atomic():
 			item = (
@@ -473,6 +485,8 @@ class ExpertItemStartView(APIView):
 			if item is None:
 				raise ValidationError({"detail": "Order item not found."})
 			order = Order.objects.select_for_update().get(pk=item.order_id)
+			item_was_started = item.expert_started_at is not None
+			order_status_before = order.status
 			user = request.user
 			if item.assigned_expert_id is None:
 				raise ValidationError(
@@ -516,6 +530,16 @@ class ExpertItemStartView(APIView):
 			if item.assigned_expert_id:
 				recompute_expert_queue(item.assigned_expert_id)
 		item.refresh_from_db()
+		order = item.order
+		if not item_was_started:
+			_notify_safe(
+				"item_production_started",
+				user=order.user,
+				order=order,
+				item=item,
+			)
+		if order.status != order_status_before:
+			_notify_safe("order_status_updated", user=order.user, order=order)
 		return Response(OrderItemSerializer(item).data)
 
 
@@ -527,6 +551,7 @@ class ExpertItemCompleteView(APIView):
 		from .queue import leave_expert_queue, recompute_expert_queue
 		from django.db import transaction
 
+		order_status_before = None
 		with transaction.atomic():
 			item = (
 				OrderItem.objects.select_for_update()
@@ -537,6 +562,7 @@ class ExpertItemCompleteView(APIView):
 			if item is None:
 				raise ValidationError({"detail": "Order item not found."})
 			order = Order.objects.select_for_update().get(pk=item.order_id)
+			order_status_before = order.status
 			user = request.user
 			if getattr(user, "role", None) == "expert" and item.assigned_expert_id != user.id:
 				raise PermissionDenied("This job is not assigned to you.")
@@ -568,6 +594,15 @@ class ExpertItemCompleteView(APIView):
 				if order.is_fully_paid:
 					complete_order_if_paid(order)
 		item.refresh_from_db()
+		order = item.order
+		_notify_safe(
+			"item_production_completed",
+			user=order.user,
+			order=order,
+			item=item,
+		)
+		if order.status != order_status_before:
+			_notify_safe("order_status_updated", user=order.user, order=order)
 		return Response(OrderItemSerializer(item).data)
 
 
@@ -613,18 +648,22 @@ class OrderPaymentProofReviewView(APIView):
 		proof = get_object_or_404(PaymentProof.objects.select_related("order"), pk=proof_id)
 		serializer = PaymentProofReviewSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
+		previous_status = proof.order.status
 		proof = apply_payment_proof_decision(
 			proof,
 			approved=serializer.validated_data["approve"],
 			reviewer=request.user,
 			admin_note=serializer.validated_data.get("admin_note", ""),
 		)
+		proof.order.refresh_from_db()
 		_notify_safe(
 			"payment_verified" if serializer.validated_data["approve"] else "payment_rejected",
 			user=proof.order.user,
 			order=proof.order,
 			proof=proof,
 		)
+		if proof.order.status != previous_status:
+			_notify_safe("order_status_updated", user=proof.order.user, order=proof.order)
 		return Response(PaymentProofSerializer(proof).data)
 
 
@@ -871,6 +910,7 @@ class CustomOrderPaymentReviewView(APIView):
 			if proof.status != CustomOrderPaymentProof.VerificationStatus.PENDING:
 				raise ValidationError({"status": "This payment proof was already reviewed."})
 			custom_order = CustomOrder.objects.select_for_update().get(pk=custom_order.pk)
+			previous_status = custom_order.status
 			if serializer.validated_data["approve"]:
 				proof.status = CustomOrderPaymentProof.VerificationStatus.APPROVED
 				room = custom_order.remaining_amount or Decimal("0.00")
@@ -901,6 +941,17 @@ class CustomOrderPaymentReviewView(APIView):
 				if custom_order.status != CustomOrder.Status.IN_PROGRESS and not other_pending:
 					custom_order.status = CustomOrder.Status.AWAITING_PAYMENT
 					custom_order.save(update_fields=["status", "updated_at"])
+				_notify_safe(
+					"custom_payment_rejected",
+					user=custom_order.customer,
+					custom_order=custom_order,
+				)
+			if custom_order.status != previous_status:
+				_notify_safe(
+					"custom_order_status_updated",
+					user=custom_order.customer,
+					custom_order=custom_order,
+				)
 
 		return Response(CustomOrderSerializer(custom_order).data)
 

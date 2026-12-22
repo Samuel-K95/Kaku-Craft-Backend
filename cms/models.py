@@ -51,3 +51,35 @@ class FAQEntry(models.Model):
 
 	def __str__(self):
 		return self.question
+
+
+class KnowledgeChunk(models.Model):
+	"""Indexed text + embedding for the sitewide RAG assistant."""
+
+	class SourceType(models.TextChoices):
+		FAQ = "faq", "FAQ"
+		PRODUCT = "product", "Product"
+		CMS = "cms", "CMS"
+
+	source_type = models.CharField(max_length=20, choices=SourceType.choices)
+	source_id = models.CharField(max_length=64, db_index=True)
+	title = models.CharField(max_length=300)
+	content = models.TextField()
+	embedding = models.JSONField(default=list, blank=True)
+	updated_at = models.DateTimeField(auto_now=True)
+	created_at = models.DateTimeField(auto_now_add=True)
+
+	class Meta:
+		ordering = ["source_type", "title"]
+		indexes = [
+			models.Index(fields=["source_type", "source_id"]),
+		]
+		constraints = [
+			models.UniqueConstraint(
+				fields=["source_type", "source_id"],
+				name="cms_knowledgechunk_source_uniq",
+			)
+		]
+
+	def __str__(self):
+		return f"{self.source_type}:{self.source_id} {self.title[:40]}"

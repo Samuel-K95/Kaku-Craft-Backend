@@ -1,10 +1,12 @@
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from cms.models import FAQEntry, SiteContent
+from cms.models import FAQEntry, KnowledgeChunk, SiteContent
+from products.models import Category, Product
 
 User = get_user_model()
 
@@ -21,6 +23,7 @@ def admin_user(db):
 		full_name="CMS Admin",
 		password="StrongPass!234",
 		role=User.Role.ADMIN,
+		email_verified=True,
 	)
 
 
@@ -29,7 +32,7 @@ def test_public_cms_and_assistant(api_client, admin_user):
 	SiteContent.objects.create(
 		key="home-hero",
 		section=SiteContent.Section.HOME_HERO,
-		title="Kaku Craft",
+		title="Keku Craft",
 		body="Handmade crochet",
 		is_published=True,
 	)
@@ -66,3 +69,53 @@ def test_public_cms_and_assistant(api_client, admin_user):
 	empty_ask = api_client.post(reverse("cms:assistant-ask"), {}, format="json")
 	assert empty_ask.status_code == status.HTTP_400_BAD_REQUEST
 	assert "question" in empty_ask.data
+
+
+@pytest.mark.django_db
+def test_reindex_rag_creates_chunks():
+	FAQEntry.objects.create(
+		question="Shipping time?",
+		answer="Most pieces ship in 7–14 days after deposit.",
+		keywords="shipping,delivery",
+		is_active=True,
+	)
+	cat = Category.objects.create(name="Scarves", is_active=True)
+	Product.objects.create(
+		category=cat,
+		name="Wool Scarf",
+		description="Soft hand-knit scarf.",
+		price="450.00",
+		stock_quantity=3,
+		is_active=True,
+		status=Product.ProductStatus.ACTIVE,
+	)
+	SiteContent.objects.create(
+		key="about-studio",
+		section=SiteContent.Section.ABOUT,
+		title="Our studio",
+		body="Keku Craft is a crochet atelier in Addis Ababa focused on custom fiber work.",
+		is_published=True,
+	)
+
+	call_command("reindex_rag", "--no-embed")
+	assert KnowledgeChunk.objects.filter(source_type="faq").exists()
+	assert KnowledgeChunk.objects.filter(source_type="product").exists()
+	assert KnowledgeChunk.objects.filter(source_type="cms").exists()
+	assert not KnowledgeChunk.objects.exclude(embedding=[]).exists()
+
+
+@pytest.mark.django_db
+def test_assistant_answers_from_faq_keywords(api_client):
+	FAQEntry.objects.create(
+		question="Custom orders?",
+		answer="Yes — submit a custom request with reference images.",
+		keywords="custom,commission",
+		is_active=True,
+	)
+	ask = api_client.post(
+		reverse("cms:assistant-ask"),
+		{"question": "Can I place a custom commission?"},
+		format="json",
+	)
+	assert ask.status_code == status.HTTP_200_OK
+	assert "custom" in ask.data["answer"].lower() or "reference" in ask.data["answer"].lower()

@@ -29,8 +29,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
 		await self.channel_layer.group_add(self.group_name, self.channel_name)
 		# Echo JWT subprotocol when the client authenticated via Sec-WebSocket-Protocol.
 		subprotocols = self.scope.get("subprotocols") or []
-		if "kaku-jwt" in subprotocols:
-			await self.accept(subprotocol="kaku-jwt")
+		if "keku-jwt" in subprotocols:
+			await self.accept(subprotocol="keku-jwt")
 		else:
 			await self.accept()
 

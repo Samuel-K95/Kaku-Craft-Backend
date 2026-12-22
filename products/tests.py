@@ -50,7 +50,7 @@ def product_data(db):
 		stock_quantity=5,
 		production_days=7,
 		sold_count=2,
-		social_links={"instagram": "https://instagram.com/kaku_bear"},
+		social_links={"instagram": "https://instagram.com/keku_bear"},
 	)
 	p2 = Product.objects.create(
 		category=dolls,
@@ -61,7 +61,7 @@ def product_data(db):
 		stock_quantity=3,
 		production_days=10,
 		sold_count=8,
-		social_links={"tiktok": "https://tiktok.com/@kaku_doll"},
+		social_links={"tiktok": "https://tiktok.com/@keku_doll"},
 	)
 	Product.objects.create(
 		category=toys,
@@ -147,6 +147,10 @@ def test_product_detail_uses_slug(api_client, product_data):
 
 	assert response.status_code == status.HTTP_200_OK
 	assert response.data["name"] == "Crochet Bear"
+
+	by_id = api_client.get(reverse("products:products-detail", args=[product.pk]))
+	assert by_id.status_code == status.HTTP_200_OK
+	assert by_id.data["slug"] == product.slug
 
 
 @pytest.mark.django_db

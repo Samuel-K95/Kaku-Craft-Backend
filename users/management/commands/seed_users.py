@@ -16,36 +16,36 @@ User = get_user_model()
 
 SEED_ACCOUNTS = [
     {
-        "email": "customer@kakucraft.com",
+        "email": "customer@kekucraft.com",
         "full_name": "Demo Customer",
-        "password": "KakuCustomer2024!",
+        "password": "KekuCustomer2024!",
         "role": "customer",
         "is_staff": False,
         "is_superuser": False,
         "can_impersonate": False,
     },
     {
-        "email": "expert@kakucraft.com",
+        "email": "expert@kekucraft.com",
         "full_name": "Demo Expert",
-        "password": "KakuExpert2024!",
+        "password": "KekuExpert2024!",
         "role": "expert",
         "is_staff": False,
         "is_superuser": False,
         "can_impersonate": False,
     },
     {
-        "email": "admin@kakucraft.com",
+        "email": "admin@kekucraft.com",
         "full_name": "Demo Admin",
-        "password": "KakuAdmin2024!",
+        "password": "KekuAdmin2024!",
         "role": "admin",
         "is_staff": True,
         "is_superuser": False,
         "can_impersonate": False,
     },
     {
-        "email": "superadmin@kakucraft.com",
+        "email": "superadmin@kekucraft.com",
         "full_name": "Super Admin",
-        "password": "KakuSuperAdmin2024!",
+        "password": "KekuSuperAdmin2024!",
         "role": "super_admin",
         "is_staff": True,
         "is_superuser": True,
@@ -84,6 +84,7 @@ class Command(BaseCommand):
                     "is_superuser": account["is_superuser"],
                     "can_impersonate": account["can_impersonate"],
                     "is_active": True,
+                    "email_verified": True,
                 },
             )
 
@@ -92,14 +93,20 @@ class Command(BaseCommand):
                 user.save(update_fields=["password"])
                 self.stdout.write(
                     self.style.SUCCESS(
-                        f"  ✔ Created [{account['role']:12s}] {email}  (pw: {account['password']})"
+                        f"  Created [{account['role']:12s}] {email}  (pw: {account['password']})"
                     )
                 )
             else:
-                # Ensure can_impersonate is always up-to-date even on existing accounts
+                # Keep seed accounts sign-in ready (verified + impersonate flag).
+                updates = []
                 if user.can_impersonate != account["can_impersonate"]:
                     user.can_impersonate = account["can_impersonate"]
-                    user.save(update_fields=["can_impersonate"])
-                self.stdout.write(f"  — Already exists: {email} (skipped)")
+                    updates.append("can_impersonate")
+                if not user.email_verified:
+                    user.email_verified = True
+                    updates.append("email_verified")
+                if updates:
+                    user.save(update_fields=updates)
+                self.stdout.write(f"  Already exists: {email} (skipped)")
 
         self.stdout.write(self.style.SUCCESS("\nDone. All seed accounts are ready."))
