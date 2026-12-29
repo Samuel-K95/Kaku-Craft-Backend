@@ -351,6 +351,8 @@ LOGGING = {
 
 if not DEBUG:
 	SECURE_SSL_REDIRECT = True
+	# Container Apps HTTP probes hit the container directly (no HTTPS hop).
+	SECURE_REDIRECT_EXEMPT = [r"^health/?$"]
 	SESSION_COOKIE_SECURE = True
 	CSRF_COOKIE_SECURE = True
 	SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_SECURE_HSTS_SECONDS", "31536000"))

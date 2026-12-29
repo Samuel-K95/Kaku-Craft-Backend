@@ -5,3 +5,40 @@ services:
     ports:
       - "6379:6379"
     restart: unless-stopped
+
+  api:
+    build: .
+    container_name: keku-api
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      PORT: "8000"
+      DJANGO_BEHIND_PROXY: "true"
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,api,host.docker.internal
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  # Same image as api. Enable with: docker compose --profile worker up
+  celery:
+    profiles: ["worker"]
+    build: .
+    container_name: keku-celery
+    env_file:
+      - .env
+    environment:
+      DJANGO_BEHIND_PROXY: "true"
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      CELERY_TASK_ALWAYS_EAGER: "false"
+    depends_on:
+      - redis
+      - api
+    command: ["celery", "-A", "config", "worker", "-l", "info"]
+    restart: unless-stopped

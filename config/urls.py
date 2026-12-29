@@ -5,7 +5,10 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 
+from config.views import health
+
 urlpatterns = [
+	path("health/", health, name="health"),
 	path("", RedirectView.as_view(url="/api/docs/swagger/", permanent=False), name="home"),
 	path("admin/", admin.site.urls),
 	path("api/users/", include("users.urls", namespace="users")),
