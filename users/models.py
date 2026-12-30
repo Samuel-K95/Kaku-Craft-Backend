@@ -79,7 +79,8 @@ class EmailActionToken(models.Model):
 		VERIFY = "verify", "Verify email"
 		RESET = "reset", "Password reset"
 
-	VERIFY_TTL_HOURS = 24
+	VERIFY_TTL_MINUTES = 15
+	VERIFY_CODE_LENGTH = 6
 	RESET_TTL_HOURS = 1
 
 	user = models.ForeignKey(
@@ -88,7 +89,8 @@ class EmailActionToken(models.Model):
 		related_name="email_action_tokens",
 	)
 	purpose = models.CharField(max_length=16, choices=Purpose.choices)
-	token = models.CharField(max_length=64, unique=True, db_index=True)
+	# Verify codes are 6 digits and can repeat across users; reset tokens stay unique in practice.
+	token = models.CharField(max_length=64, db_index=True)
 	created_at = models.DateTimeField(auto_now_add=True)
 	used_at = models.DateTimeField(null=True, blank=True)
 
@@ -106,12 +108,11 @@ class EmailActionToken(models.Model):
 
 	@property
 	def is_expired(self) -> bool:
-		hours = (
-			self.VERIFY_TTL_HOURS
-			if self.purpose == self.Purpose.VERIFY
-			else self.RESET_TTL_HOURS
-		)
-		return self.created_at < timezone.now() - timedelta(hours=hours)
+		if self.purpose == self.Purpose.VERIFY:
+			return self.created_at < timezone.now() - timedelta(
+				minutes=self.VERIFY_TTL_MINUTES
+			)
+		return self.created_at < timezone.now() - timedelta(hours=self.RESET_TTL_HOURS)
 
 	def mark_used(self):
 		self.used_at = timezone.now()

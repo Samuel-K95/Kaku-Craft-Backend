@@ -213,7 +213,14 @@ class EmailOnlySerializer(serializers.Serializer):
 
 
 class VerifyEmailSerializer(serializers.Serializer):
-    token = serializers.CharField(max_length=128)
+    email = serializers.EmailField()
+    code = serializers.CharField(max_length=12)
+
+    def validate_code(self, value):
+        digits = "".join(ch for ch in value if ch.isdigit())
+        if len(digits) != 6:
+            raise serializers.ValidationError("Enter the 6-digit code from your email.")
+        return digits
 
 
 class PasswordResetConfirmSerializer(serializers.Serializer):

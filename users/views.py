@@ -3,6 +3,7 @@ from django.db.models import Q
 from rest_framework import generics, permissions, status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
@@ -12,7 +13,7 @@ from users.email_tokens import (
 	reset_password_with_token,
 	send_password_reset_email,
 	send_verification_email,
-	verify_email_with_token,
+	verify_email_with_code,
 )
 from users.serializers import (  # type: ignore
 	AdminUserSerializer,
@@ -49,7 +50,7 @@ class RegisterView(generics.CreateAPIView):
 			)
 		return Response(
 			{
-				"detail": "Account created. Check your email to verify before signing in.",
+				"detail": "Account created. Enter the 6-digit code we emailed you to verify.",
 				"email": user.email,
 				"needs_verification": True,
 			},
@@ -58,17 +59,25 @@ class RegisterView(generics.CreateAPIView):
 		)
 
 
+class VerifyEmailThrottle(AnonRateThrottle):
+	scope = "verify_email"
+
+
 class VerifyEmailView(APIView):
 	permission_classes = [permissions.AllowAny]
 	authentication_classes = []
+	throttle_classes = [VerifyEmailThrottle]
 
 	def post(self, request):
 		serializer = VerifyEmailSerializer(data=request.data)
 		serializer.is_valid(raise_exception=True)
-		user = verify_email_with_token(serializer.validated_data["token"])
+		user = verify_email_with_code(
+			serializer.validated_data["email"],
+			serializer.validated_data["code"],
+		)
 		if not user:
 			return Response(
-				{"detail": "Invalid or expired verification link."},
+				{"detail": "Invalid or expired verification code."},
 				status=status.HTTP_400_BAD_REQUEST,
 			)
 		return Response(
@@ -94,7 +103,7 @@ class ResendVerificationView(APIView):
 			send_verification_email(user)
 		return Response(
 			{
-				"detail": "If an unverified account exists for that email, a verification link was sent."
+				"detail": "If an unverified account exists for that email, a verification code was sent."
 			}
 		)
 

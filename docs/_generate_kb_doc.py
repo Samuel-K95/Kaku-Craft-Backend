@@ -126,8 +126,8 @@ track progress, communicate with the studio, and leave reviews after completion.
 2. Submits full name, email, password (min 8, Django validators).
 3. API creates user with `email_verified=false`, sends verification mail, returns
    `needs_verification` without cookies.
-4. UI shows “Check your email” with resend.
-5. User opens `/verify-email?token=...` → verified.
+4. UI sends the user to `/verify-email` to enter the 6-digit code.
+5. User submits email + code → verified.
 6. User signs in at `/signin` → httpOnly cookies set → redirect by role/`next`.
 
 If they attempt sign-in before verify, UI surfaces `email_not_verified` and a resend action.

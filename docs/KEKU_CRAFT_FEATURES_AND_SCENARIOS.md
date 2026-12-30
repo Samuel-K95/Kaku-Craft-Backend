@@ -92,8 +92,8 @@ track progress, communicate with the studio, and leave reviews after completion.
 2. Submits full name, email, password (min 8, Django validators).
 3. API creates user with `email_verified=false`, sends verification mail, returns
    `needs_verification` without cookies.
-4. UI shows “Check your email” with resend.
-5. User opens `/verify-email?token=...` → verified.
+4. UI sends the user to `/verify-email` to enter the 6-digit code.
+5. User submits email + code → verified.
 6. User signs in at `/signin` → httpOnly cookies set → redirect by role/`next`.
 
 If they attempt sign-in before verify, UI surfaces `email_not_verified` and a resend action.
@@ -863,11 +863,11 @@ or live analytics numbers; point to the relevant /admin screens.
 ### Policy / description
 
 Public self-registration creates a customer account with email_verified=false and does NOT
-sign the user in. Keku sends a verification email (Resend when configured; console in DEBUG).
-The link opens /verify-email?token=... and expires in 24 hours.
+sign the user in. Keku sends a 6-digit verification code by email (Resend when configured; console in DEBUG).
+The customer enters that code on /verify-email. The code expires in 15 minutes.
 
 After verification, the customer can sign in. Sign-in while unverified returns email_not_verified.
-Users can resend verification from the sign-in or register success screens.
+Users can resend a new code from the sign-in screen or the verify-email page.
 
 Staff/admin-created accounts and seed users are email_verified=true immediately.
 Password reset tokens expire in 1 hour; confirming a reset also marks email verified.
@@ -875,7 +875,7 @@ Password reset tokens expire in 1 hour; confirming a reset also marks email veri
 
 ### Scenario checklist
 
-1. Register → see Check your email → click link → Sign in succeeds.
+1. Register → enter the 6-digit code → Sign in succeeds.
    - Expected system behavior: enforce business rules described above; surface clear UI errors; notify via in-app (and Telegram/email when linked).
 
 2. Unverified user tries Sign in → blocked with Resend CTA.
@@ -921,17 +921,17 @@ Category: auth
 Audience: public, customer, admin, super_admin
 
 Public self-registration creates a customer account with email_verified=false and does NOT
-sign the user in. Keku sends a verification email (Resend when configured; console in DEBUG).
-The link opens /verify-email?token=... and expires in 24 hours.
+sign the user in. Keku sends a 6-digit verification code by email (Resend when configured; console in DEBUG).
+The customer enters that code on /verify-email. The code expires in 15 minutes.
 
 After verification, the customer can sign in. Sign-in while unverified returns email_not_verified.
-Users can resend verification from the sign-in or register success screens.
+Users can resend a new code from the sign-in screen or the verify-email page.
 
 Staff/admin-created accounts and seed users are email_verified=true immediately.
 Password reset tokens expire in 1 hour; confirming a reset also marks email verified.
 
 Scenarios:
-1. Register → see Check your email → click link → Sign in succeeds.
+1. Register → enter the 6-digit code → Sign in succeeds.
 2. Unverified user tries Sign in → blocked with Resend CTA.
 3. Forgot password → email link → set new password → Sign in.
 ```
@@ -1784,7 +1784,7 @@ After python manage.py seed_users (development):
 - admin@kekucraft.com / KekuAdmin2024!
 - superadmin@kekucraft.com / KekuSuperAdmin2024!
 
-These accounts are pre-verified (no email link required).
+These accounts are pre-verified (no verification code required).
 
 
 
@@ -1818,7 +1818,7 @@ After python manage.py seed_users (development):
 - admin@kekucraft.com / KekuAdmin2024!
 - superadmin@kekucraft.com / KekuSuperAdmin2024!
 
-These accounts are pre-verified (no email link required).
+These accounts are pre-verified (no verification code required).
 ```
 
 </details>

@@ -150,11 +150,11 @@ _e(
 	"Customer signup and email verification",
 	"""
 Public self-registration creates a customer account with email_verified=false and does NOT
-sign the user in. Keku sends a verification email (Resend when configured; console in DEBUG).
-The link opens /verify-email?token=... and expires in 24 hours.
+sign the user in. Keku sends a 6-digit verification code by email (Resend when configured; console in DEBUG).
+The customer enters that code on /verify-email. The code expires in 15 minutes.
 
 After verification, the customer can sign in. Sign-in while unverified returns email_not_verified.
-Users can resend verification from the sign-in or register success screens.
+Users can resend a new code from the sign-in screen or the verify-email page.
 
 Staff/admin-created accounts and seed users are email_verified=true immediately.
 Password reset tokens expire in 1 hour; confirming a reset also marks email verified.
@@ -162,7 +162,7 @@ Password reset tokens expire in 1 hour; confirming a reset also marks email veri
 	audience=[PUBLIC, CUSTOMER, ADMIN, SUPER],
 	category="auth",
 	scenarios=[
-		"Register → see Check your email → click link → Sign in succeeds.",
+		"Register → enter the 6-digit code → Sign in succeeds.",
 		"Unverified user tries Sign in → blocked with Resend CTA.",
 		"Forgot password → email link → set new password → Sign in.",
 	],
@@ -607,7 +607,7 @@ After python manage.py seed_users (development):
 - admin@kekucraft.com / KekuAdmin2024!
 - superadmin@kekucraft.com / KekuSuperAdmin2024!
 
-These accounts are pre-verified (no email link required).
+These accounts are pre-verified (no verification code required).
 """,
 	audience=[ADMIN, SUPER, EXPERT, CUSTOMER, ALL],
 	category="ops",

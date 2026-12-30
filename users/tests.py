@@ -352,6 +352,8 @@ def test_verify_email_and_signin(api_client, monkeypatch):
 	token = EmailActionToken.objects.get(
 		user__email="verifyme@example.com", purpose=EmailActionToken.Purpose.VERIFY
 	)
+	assert token.token.isdigit()
+	assert len(token.token) == 6
 
 	blocked = api_client.post(
 		reverse("users:signin"),
@@ -360,9 +362,16 @@ def test_verify_email_and_signin(api_client, monkeypatch):
 	)
 	assert blocked.status_code == status.HTTP_401_UNAUTHORIZED
 
+	wrong = api_client.post(
+		reverse("users:verify-email"),
+		{"email": "verifyme@example.com", "code": "000000"},
+		format="json",
+	)
+	assert wrong.status_code == status.HTTP_400_BAD_REQUEST
+
 	verified = api_client.post(
 		reverse("users:verify-email"),
-		{"token": token.token},
+		{"email": "verifyme@example.com", "code": token.token},
 		format="json",
 	)
 	assert verified.status_code == status.HTTP_200_OK

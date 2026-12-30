@@ -189,6 +189,7 @@ REST_FRAMEWORK = {
 		"anon": os.getenv("DRF_THROTTLE_ANON", "100/hour"),
 		"user": os.getenv("DRF_THROTTLE_USER", "1000/hour"),
 		"faq_ask": os.getenv("DRF_THROTTLE_FAQ_ASK", "20/hour"),
+		"verify_email": os.getenv("DRF_THROTTLE_VERIFY_EMAIL", "20/hour"),
 	},
 }
 

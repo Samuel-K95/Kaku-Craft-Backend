@@ -27,7 +27,7 @@ Complete feature inventory for the Django REST API backend.
 | `GET /api/users/profile/` | Current user profile |
 | `PATCH /api/users/profile/edit/` | Update profile / avatar |
 | `POST /api/users/profile/change-password/` | Change password |
-| `POST /api/users/auth/verify-email/` | Confirm email with token |
+| `POST /api/users/auth/verify-email/` | Confirm email with 6-digit code |
 | `POST /api/users/auth/resend-verification/` | Resend verification email |
 | `POST /api/users/auth/password-reset/` | Request password reset email |
 | `POST /api/users/auth/password-reset/confirm/` | Confirm password reset |
