@@ -88,7 +88,7 @@ def _guess_name(caption: str, category_slug: str) -> str:
 def _build_description(name: str, caption: str, category_slug: str) -> str:
     clean = _clean_caption(caption)
     base = (
-        f"{name} — handmade crochet from ከኩ craft (Keku craft). "
+        f"{name}, handmade crochet from ከኩ craft (Keku craft). "
         f"Custom orders welcome; choose your colors and fit."
     )
     if clean and not clean.lower().startswith("http"):

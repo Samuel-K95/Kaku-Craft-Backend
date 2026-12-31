@@ -100,6 +100,43 @@ class ProductSerializer(serializers.ModelSerializer):
         return ProductDiscountSerializer(discount).data if discount else None
 
 
+class ProductBulkDeleteSerializer(serializers.Serializer):
+    all = serializers.BooleanField(required=False, default=False)
+    ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        allow_empty=False,
+        max_length=1000,
+    )
+    slugs = serializers.ListField(
+        child=serializers.SlugField(),
+        required=False,
+        allow_empty=False,
+        max_length=1000,
+    )
+
+    def validate(self, attrs):
+        delete_all = attrs.get("all", False)
+        ids = attrs.get("ids") or []
+        slugs = attrs.get("slugs") or []
+        if delete_all and (ids or slugs):
+            raise serializers.ValidationError(
+                "Send all=true or selected ids/slugs, not both."
+            )
+        if not delete_all and not ids and not slugs:
+            raise serializers.ValidationError("Provide all=true, ids, or slugs.")
+        return attrs
+
+
+class ProductDeleteConfirmSerializer(serializers.Serializer):
+    request_id = serializers.UUIDField()
+    code = serializers.CharField(max_length=12)
+
+
+class ProductDeleteResendSerializer(serializers.Serializer):
+    request_id = serializers.UUIDField()
+
+
 class ProductWriteSerializer(serializers.ModelSerializer):
     size_variants = ProductSizeVariantSerializer(many=True, required=False)
 

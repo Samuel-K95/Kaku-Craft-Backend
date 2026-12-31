@@ -12,15 +12,33 @@ from rest_framework.views import APIView
 from common.pagination import OptionalPageNumberPagination
 from common.validators import validate_image_upload
 
-from .models import CLOTHING_CATEGORY_SLUGS, Category, Product, ProductImage, ProductSizeVariant
+from .delete_challenge import (
+	confirm_delete_challenge,
+	issue_delete_challenge,
+	mask_email,
+	resend_delete_challenge,
+)
+from .models import (
+	CLOTHING_CATEGORY_SLUGS,
+	Category,
+	Product,
+	ProductDeleteChallenge,
+	ProductImage,
+	ProductSizeVariant,
+)
 from .permissions import ADMIN_ROLES, IsAdminOrSuperAdmin
 from .serializers import (
 	CategorySerializer,
+	ProductBulkDeleteSerializer,
+	ProductDeleteConfirmSerializer,
+	ProductDeleteResendSerializer,
 	ProductImageSerializer,
 	ProductImageWriteSerializer,
 	ProductSerializer,
 	ProductWriteSerializer,
 )
+
+DELETE_VERIFICATION_REQUIRED = "Request a verification code before deleting products."
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
@@ -259,6 +277,86 @@ class ProductViewSet(viewsets.ModelViewSet):
 			queryset = queryset.order_by("-created_at")
 
 		return queryset
+
+	def destroy(self, request, *args, **kwargs):
+		return Response(
+			{"detail": DELETE_VERIFICATION_REQUIRED},
+			status=status.HTTP_400_BAD_REQUEST,
+		)
+
+
+class ProductDeleteRequestView(APIView):
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	def post(self, request):
+		serializer = ProductBulkDeleteSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		challenge = issue_delete_challenge(
+			request.user,
+			delete_all=serializer.validated_data.get("all", False),
+			ids=serializer.validated_data.get("ids") or [],
+			slugs=serializer.validated_data.get("slugs") or [],
+		)
+		return Response(
+			{
+				"request_id": str(challenge.id),
+				"email": mask_email(request.user.email),
+				"expires_in_minutes": ProductDeleteChallenge.TTL_MINUTES,
+				"product_count": len(challenge.product_ids),
+				"all": challenge.delete_all,
+				"detail": "Enter the 6-digit code we emailed you to confirm deletion.",
+			},
+			status=status.HTTP_200_OK,
+		)
+
+
+class ProductDeleteConfirmView(APIView):
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	def post(self, request):
+		serializer = ProductDeleteConfirmSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		result = confirm_delete_challenge(
+			request.user,
+			serializer.validated_data["request_id"],
+			serializer.validated_data["code"],
+		)
+		return Response(result, status=status.HTTP_200_OK)
+
+
+class ProductDeleteResendView(APIView):
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	def post(self, request):
+		serializer = ProductDeleteResendSerializer(data=request.data)
+		serializer.is_valid(raise_exception=True)
+		challenge = ProductDeleteChallenge.objects.filter(
+			pk=serializer.validated_data["request_id"],
+			user=request.user,
+		).first()
+		if not challenge:
+			raise ValidationError({"detail": "This deletion request is no longer valid."})
+		challenge = resend_delete_challenge(request.user, challenge)
+		return Response(
+			{
+				"request_id": str(challenge.id),
+				"email": mask_email(request.user.email),
+				"expires_in_minutes": ProductDeleteChallenge.TTL_MINUTES,
+				"detail": "A new verification code was sent.",
+			}
+		)
+
+
+class ProductBulkDeleteView(APIView):
+	"""Direct bulk delete is disabled; deletion now requires an emailed code."""
+
+	permission_classes = [IsAdminOrSuperAdmin]
+
+	def post(self, request):
+		return Response(
+			{"detail": DELETE_VERIFICATION_REQUIRED},
+			status=status.HTTP_400_BAD_REQUEST,
+		)
 
 
 class ProductImageUploadView(APIView):

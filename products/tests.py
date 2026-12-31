@@ -5,7 +5,7 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from products.models import Category, Product
+from products.models import Category, Product, ProductDeleteChallenge
 
 User = get_user_model()
 
@@ -32,6 +32,16 @@ def admin_user(db):
 		full_name="Admin Two",
 		password="StrongPass!234",
 		role=User.Role.ADMIN,
+	)
+
+
+@pytest.fixture
+def super_admin(db):
+	return User.objects.create_user(
+		email="superadmin2@example.com",
+		full_name="Super Admin Two",
+		password="StrongPass!234",
+		role=User.Role.SUPER_ADMIN,
 	)
 
 
@@ -386,3 +396,173 @@ def test_products_filter_by_availability_color_size_and_color_name_search(api_cl
 	assert slugs({"size": "Large"}) == {in_stock_bag.slug, preorder_bag.slug, large_sweater.slug}
 	assert slugs({"search": "terracotta"}) == {in_stock_bag.slug}
 	assert api_client.get(url, {"page": 1, "size": "Tiny"}).status_code == status.HTTP_400_BAD_REQUEST
+
+
+def _request_delete(api_client, payload, monkeypatch):
+	monkeypatch.setattr("products.delete_challenge.send_email", lambda **kwargs: True)
+	return api_client.post(
+		reverse("products:products-delete-request"),
+		payload,
+		format="json",
+	)
+
+
+def _confirm_delete(api_client, request_id, code):
+	return api_client.post(
+		reverse("products:products-delete-confirm"),
+		{"request_id": str(request_id), "code": code},
+		format="json",
+	)
+
+
+@pytest.mark.django_db
+def test_direct_product_delete_requires_verification_code(api_client, admin_user, product_data):
+	bear = product_data["products"][0]
+	api_client.force_authenticate(user=admin_user)
+
+	single = api_client.delete(reverse("products:products-detail", args=[bear.slug]))
+	bulk = api_client.post(
+		reverse("products:products-bulk-delete"),
+		{"ids": [bear.id]},
+		format="json",
+	)
+
+	assert single.status_code == status.HTTP_400_BAD_REQUEST
+	assert bulk.status_code == status.HTTP_400_BAD_REQUEST
+	assert Product.objects.filter(pk=bear.pk).exists()
+
+
+@pytest.mark.django_db
+def test_admin_can_delete_single_product_with_email_code(
+	api_client, admin_user, product_data, monkeypatch
+):
+	bear = product_data["products"][0]
+	api_client.force_authenticate(user=admin_user)
+
+	requested = _request_delete(api_client, {"slugs": [bear.slug]}, monkeypatch)
+	assert requested.status_code == status.HTTP_200_OK
+	assert Product.objects.filter(pk=bear.pk).exists()
+
+	challenge = ProductDeleteChallenge.objects.get(pk=requested.data["request_id"])
+	confirmed = _confirm_delete(api_client, challenge.id, challenge.code)
+
+	assert confirmed.status_code == status.HTTP_200_OK
+	assert confirmed.data["deleted"] == 1
+	assert not Product.objects.filter(pk=bear.pk).exists()
+
+
+@pytest.mark.django_db
+def test_admin_can_bulk_delete_selected_products(api_client, admin_user, product_data, monkeypatch):
+	bear, doll = product_data["products"]
+	draft = Product.objects.get(name="Draft Product")
+	api_client.force_authenticate(user=admin_user)
+
+	requested = _request_delete(api_client, {"ids": [bear.id, doll.id]}, monkeypatch)
+	challenge = ProductDeleteChallenge.objects.get(pk=requested.data["request_id"])
+	response = _confirm_delete(api_client, challenge.id, challenge.code)
+
+	assert requested.status_code == status.HTTP_200_OK
+	assert response.status_code == status.HTTP_200_OK
+	assert response.data["deleted"] == 2
+	assert set(response.data["ids"]) == {bear.id, doll.id}
+	assert response.data["all"] is False
+	assert not Product.objects.filter(pk__in=[bear.id, doll.id]).exists()
+	assert Product.objects.filter(pk=draft.id).exists()
+
+
+@pytest.mark.django_db
+def test_super_admin_can_bulk_delete_selected_products_by_slug(
+	api_client, super_admin, product_data, monkeypatch
+):
+	bear, doll = product_data["products"]
+	api_client.force_authenticate(user=super_admin)
+
+	requested = _request_delete(api_client, {"slugs": [bear.slug]}, monkeypatch)
+	challenge = ProductDeleteChallenge.objects.get(pk=requested.data["request_id"])
+	response = _confirm_delete(api_client, challenge.id, challenge.code)
+
+	assert response.status_code == status.HTTP_200_OK
+	assert response.data["deleted"] == 1
+	assert response.data["ids"] == [bear.id]
+	assert not Product.objects.filter(pk=bear.pk).exists()
+	assert Product.objects.filter(pk=doll.pk).exists()
+
+
+@pytest.mark.django_db
+def test_super_admin_can_bulk_delete_all_products(
+	api_client, super_admin, product_data, monkeypatch
+):
+	api_client.force_authenticate(user=super_admin)
+
+	requested = _request_delete(api_client, {"all": True}, monkeypatch)
+	challenge = ProductDeleteChallenge.objects.get(pk=requested.data["request_id"])
+	response = _confirm_delete(api_client, challenge.id, challenge.code)
+
+	assert requested.status_code == status.HTTP_200_OK
+	assert response.status_code == status.HTTP_200_OK
+	assert response.data["deleted"] == 3
+	assert response.data["all"] is True
+	assert Product.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_wrong_delete_code_does_not_remove_products(
+	api_client, admin_user, product_data, monkeypatch
+):
+	bear = product_data["products"][0]
+	api_client.force_authenticate(user=admin_user)
+
+	requested = _request_delete(api_client, {"ids": [bear.id]}, monkeypatch)
+	response = _confirm_delete(api_client, requested.data["request_id"], "000000")
+
+	assert requested.status_code == status.HTTP_200_OK
+	assert response.status_code == status.HTTP_400_BAD_REQUEST
+	assert Product.objects.filter(pk=bear.pk).exists()
+
+
+@pytest.mark.django_db
+def test_customer_cannot_request_product_delete(api_client, customer, product_data):
+	api_client.force_authenticate(user=customer)
+
+	response = api_client.post(
+		reverse("products:products-delete-request"),
+		{"all": True},
+		format="json",
+	)
+
+	assert response.status_code == status.HTTP_403_FORBIDDEN
+	assert Product.objects.count() == 3
+
+
+@pytest.mark.django_db
+def test_unauthenticated_cannot_request_product_delete(api_client, product_data):
+	response = api_client.post(
+		reverse("products:products-delete-request"),
+		{"ids": [product_data["products"][0].id]},
+		format="json",
+	)
+
+	assert response.status_code == status.HTTP_401_UNAUTHORIZED
+	assert Product.objects.count() == 3
+
+
+@pytest.mark.django_db
+def test_delete_request_requires_selection_or_all(api_client, admin_user, product_data):
+	api_client.force_authenticate(user=admin_user)
+
+	empty = api_client.post(reverse("products:products-delete-request"), {}, format="json")
+	mixed = api_client.post(
+		reverse("products:products-delete-request"),
+		{"all": True, "ids": [product_data["products"][0].id]},
+		format="json",
+	)
+	missing = api_client.post(
+		reverse("products:products-delete-request"),
+		{"ids": [999999]},
+		format="json",
+	)
+
+	assert empty.status_code == status.HTTP_400_BAD_REQUEST
+	assert mixed.status_code == status.HTTP_400_BAD_REQUEST
+	assert missing.status_code == status.HTTP_400_BAD_REQUEST
+	assert Product.objects.count() == 3
